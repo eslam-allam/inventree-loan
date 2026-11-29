@@ -159,7 +159,7 @@ class LoanAvailabilityTests(InvenTreeTestCase):
         self.assertEqual(excluded_status_keys(), set())
         logical, custom = status_exclusions()
         self.assertEqual(logical, set())
-        self.assertEqual(custom, set())
+        self.assertEqual(custom, {99999})
         self.assertEqual(part_availability(self.part)["available"], Decimal("12"))
 
     def test_excluded_stock_cannot_be_allocated(self):

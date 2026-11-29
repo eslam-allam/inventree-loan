@@ -27,6 +27,13 @@ def _available_logical_codes() -> set[int]:
     return {int(code) for code in StockStatusGroups.AVAILABLE_CODES}
 
 
+def _builtin_status_codes() -> set[int]:
+    """Return all built-in logical stock status codes."""
+    from stock.status_codes import StockStatus
+
+    return {int(status.value) for status in StockStatus.values()}
+
+
 def requestable_status_options() -> list[dict]:
     """Return the built-in and custom statuses which are normally requestable.
 
@@ -84,25 +91,17 @@ def excluded_status_keys() -> set[int]:
 def status_exclusions() -> tuple[set[int], set[int]]:
     """Return ``(built-in, custom)`` status keys excluded from loans.
 
-    When nothing is configured this returns two empty sets without querying the
-    custom status table.
+    This is the hot-path helper used by availability calculations, so it does
+    not query the custom status table.  Keys which do not match any built-in
+    status are treated as custom keys; stale keys simply never match a stock
+    item and are harmless.
     """
     excluded = get_excluded_stock_statuses()
     if not excluded:
         return set(), set()
 
-    options = requestable_status_options()
-    logical = {
-        option["key"]
-        for option in options
-        if not option["custom"] and option["key"] in excluded
-    }
-    custom = {
-        option["key"]
-        for option in options
-        if option["custom"] and option["key"] in excluded
-    }
-    return logical, custom
+    logical = excluded & _builtin_status_codes()
+    return logical, excluded - logical
 
 
 def status_is_excluded(

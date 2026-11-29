@@ -137,13 +137,13 @@ def get_plugin():
         return None
 
 
-def get_setting(key: str, default: Any = None) -> Any:
+def get_setting(key: str, default: Any = None, *, cache: bool = False) -> Any:
     """Read a plugin setting without raising during startup/migrations."""
     plugin = get_plugin()
     if plugin is None:
         return default
     try:
-        return plugin.get_setting(key, backup_value=default)
+        return plugin.get_setting(key, cache=cache, backup_value=default)
     except Exception:  # pragma: no cover - settings table may not exist yet
         return default
 
@@ -163,7 +163,7 @@ def get_excluded_stock_statuses() -> set[int]:
     configuration.  Invalid entries are ignored so a malformed setting can
     never break availability calculations.
     """
-    raw = get_setting(EXCLUDED_STATUSES_SETTING, "")
+    raw = get_setting(EXCLUDED_STATUSES_SETTING, "", cache=True)
     if raw is None or raw == "":
         return set()
 
