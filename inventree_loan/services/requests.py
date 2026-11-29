@@ -23,6 +23,7 @@ from ..models import (
 from ..permissions import can_request
 from ..utils import clean_signature, local_today
 from .notifications import notify_request_decided, notify_request_submitted
+from .statuses import status_exclusions, status_is_excluded
 
 
 def _decimal(value, default=Decimal("1")) -> Decimal:
@@ -97,7 +98,20 @@ def available_stock_queryset(part=None, part_ids=None):
     if not part_ids:
         return StockItem.objects.none()
 
+    logical_excluded, custom_excluded = status_exclusions()
+    allowed_codes = [
+        code for code in StockStatusGroups.AVAILABLE_CODES if code not in logical_excluded
+    ]
+    status_query = Q(status__in=allowed_codes)
+    if custom_excluded:
+        # Keep items without a custom status, and remove items carrying one of
+        # the excluded custom status keys.
+        status_query &= Q(status_custom_key__isnull=True) | ~Q(
+            status_custom_key__in=custom_excluded
+        )
+
     queryset = StockItem.objects.filter(
+        status_query,
         part_id__in=part_ids,
         part__active=True,
         part__virtual=False,
@@ -107,7 +121,6 @@ def available_stock_queryset(part=None, part_ids=None):
         sales_order__isnull=True,
         belongs_to__isnull=True,
         build__isnull=True,
-        status__in=StockStatusGroups.AVAILABLE_CODES,
     ).exclude(pk__in=_active_loan_stock_ids())
 
     location = _loan_location()
@@ -121,6 +134,8 @@ def stock_item_available_quantity(item, exclude_request=None) -> Decimal:
     if item is None or item.quantity <= 0:
         return Decimal(0)
     if not item.is_in_stock():
+        return Decimal(0)
+    if status_is_excluded(item.status, item.get_custom_status()):
         return Decimal(0)
     location = _loan_location()
     if location is not None and item.location_id == location.pk:
@@ -138,12 +153,16 @@ def stock_item_available_quantity(item, exclude_request=None) -> Decimal:
 def stock_item_available_bulk(items, exclude_request=None) -> dict[int, Decimal]:
     """Return available quantities for many stock items in a fixed query count."""
     from stock.models import StockItem
+    from stock.status_codes import StockStatusGroups
 
     from ..models import LoanItem, LoanRequestAllocation, LoanRequestStatus
 
     items = list(items)
     if not items:
         return {}
+
+    logical_excluded, custom_excluded = status_exclusions()
+    available_codes = {int(code) for code in StockStatusGroups.AVAILABLE_CODES}
 
     # `bulk_allocation_count` is available on InvenTree 1.7+.  Fall back to
     # the per-item calculation on 1.6 so the plugin keeps its supported range.
@@ -177,6 +196,14 @@ def stock_item_available_bulk(items, exclude_request=None) -> dict[int, Decimal]
     result = {}
     for item in items:
         if item.pk in open_loan_items:
+            result[item.pk] = Decimal(0)
+            continue
+        if int(item.status) not in available_codes or status_is_excluded(
+            item.status,
+            item.get_custom_status(),
+            logical_excluded=logical_excluded,
+            custom_excluded=custom_excluded,
+        ):
             result[item.pk] = Decimal(0)
             continue
         allocated = (

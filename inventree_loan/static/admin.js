@@ -4054,6 +4054,151 @@ function PublicFormPanel({ context }) {
     );
 }
 
+function AvailabilityPanel({ context }) {
+    const api = context.api;
+    const [data, setData] = useState(null);
+    const [selected, setSelected] = useState(null);
+    const [error, setError] = useState('');
+    const [saved, setSaved] = useState(false);
+    const [busy, setBusy] = useState(false);
+
+    const load = () => {
+        setError('');
+        setSaved(false);
+        api.get('/plugin/loan/api/availability/')
+            .then((response) => {
+                const payload = response.data || {};
+                setData(payload);
+                setSelected(new Set(payload.excluded || []));
+            })
+            .catch((err) => setError(errorText(err)));
+    };
+
+    useEffect(load, [api]);
+
+    const toggle = (key) => {
+        setSaved(false);
+        setSelected((current) => {
+            const next = new Set(current || []);
+            if (next.has(key)) next.delete(key);
+            else next.add(key);
+            return next;
+        });
+    };
+
+    const save = () => {
+        setBusy(true);
+        setError('');
+        setSaved(false);
+        api.post('/plugin/loan/api/availability/', {
+            excluded: [...(selected || [])].sort((a, b) => a - b)
+        })
+            .then((response) => {
+                const payload = response.data || {};
+                setData(payload);
+                setSelected(new Set(payload.excluded || []));
+                setSaved(true);
+            })
+            .catch((err) => setError(errorText(err)))
+            .finally(() => setBusy(false));
+    };
+
+    const statuses = data?.statuses || [];
+    const builtIn = statuses.filter((item) => !item.custom);
+    const custom = statuses.filter((item) => item.custom);
+
+    const checkbox = (item) =>
+        h(M.Checkbox, {
+            key: item.key,
+            checked: Boolean(selected?.has(item.key)),
+            onChange: () => toggle(item.key),
+            label: item.custom
+                ? `${item.label} (logical: ${item.logical_label})`
+                : item.label,
+            description: item.custom
+                ? `Custom status · key ${item.key}`
+                : `Status key ${item.key}`
+        });
+
+    return h(
+        M.Stack,
+        { gap: 'md' },
+        h(M.Title, { order: 4 }, 'Availability'),
+        h(
+            M.Text,
+            { size: 'sm', c: 'dimmed' },
+            'Stock items with a checked status are ignored by the public catalogue and cannot be requested, allocated or handed out. Parts remain visible; excluded units are not counted.'
+        ),
+        h(ErrorAlert, { error }),
+        saved
+            ? h(M.Alert, { color: 'green' }, 'Availability settings saved.')
+            : null,
+        data === null
+            ? h(Loading)
+            : h(
+                  M.Stack,
+                  { gap: 'md' },
+                  h(
+                      M.Paper,
+                      { withBorder: true, p: 'md' },
+                      h(
+                          M.Stack,
+                          { gap: 'xs' },
+                          h(M.Text, { fw: 600 }, 'Built-in statuses'),
+                          builtIn.length
+                              ? builtIn.map(checkbox)
+                              : h(
+                                    M.Text,
+                                    { size: 'sm', c: 'dimmed' },
+                                    'No built-in statuses are currently requestable.'
+                                )
+                      )
+                  ),
+                  custom.length
+                      ? h(
+                            M.Paper,
+                            { withBorder: true, p: 'md' },
+                            h(
+                                M.Stack,
+                                { gap: 'xs' },
+                                h(M.Text, { fw: 600 }, 'Custom statuses'),
+                                custom.map(checkbox)
+                            )
+                        )
+                      : null,
+                  h(
+                      M.Group,
+                      { justify: 'space-between', align: 'center' },
+                      h(
+                          M.Text,
+                          { size: 'sm', c: 'dimmed' },
+                          `${selected?.size || 0} status(es) excluded`
+                      ),
+                      h(
+                          M.Group,
+                          { gap: 'sm' },
+                          h(
+                              M.Button,
+                              {
+                                  variant: 'default',
+                                  onClick: () => {
+                                      setSaved(false);
+                                      setSelected(new Set());
+                                  }
+                              },
+                              'Clear selection'
+                          ),
+                          h(
+                              M.Button,
+                              { loading: busy, onClick: save },
+                              'Save'
+                          )
+                      )
+                  )
+              )
+    );
+}
+
 function PluginSettingsPage({ context }) {
     const [tab, setTab] = useState('setup');
     const managementUrl =
@@ -4071,7 +4216,7 @@ function PluginSettingsPage({ context }) {
                 h(
                     M.Text,
                     { size: 'sm', c: 'dimmed' },
-                    'Configure the loan desk and the public request form.'
+                    'Configure the loan desk, the public request form and stock availability.'
                 )
             ),
             h(
@@ -4088,13 +4233,19 @@ function PluginSettingsPage({ context }) {
                 M.Tabs.List,
                 null,
                 h(M.Tabs.Tab, { value: 'setup' }, 'Setup'),
-                h(M.Tabs.Tab, { value: 'public-form' }, 'Public form')
+                h(M.Tabs.Tab, { value: 'public-form' }, 'Public form'),
+                h(M.Tabs.Tab, { value: 'availability' }, 'Availability')
             ),
             h(M.Tabs.Panel, { value: 'setup', pt: 'md' }, h(SetupPanel, { context })),
             h(
                 M.Tabs.Panel,
                 { value: 'public-form', pt: 'md' },
                 h(PublicFormPanel, { context })
+            ),
+            h(
+                M.Tabs.Panel,
+                { value: 'availability', pt: 'md' },
+                h(AvailabilityPanel, { context })
             )
         )
     );

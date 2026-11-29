@@ -288,3 +288,11 @@ class PublicRequestLookupSerializer(serializers.Serializer):
 
     reference = serializers.CharField(max_length=32)
     email = serializers.EmailField()
+
+
+class AvailabilitySerializer(serializers.Serializer):
+    """Stock status keys which should be excluded from loans."""
+
+    excluded = serializers.ListField(
+        child=serializers.IntegerField(), required=False, default=list
+    )

@@ -369,6 +369,22 @@ history.
   specific serials by selecting or scanning them. Serialized items cannot be
   partially returned.
 
+### Excluded stock statuses
+
+Administrators can exclude built-in or custom stock statuses from loans in the
+plugin's **Availability** tab. Items carrying an excluded status are ignored by
+the public catalogue and are not counted as available. A part whose only stock
+is excluded stays visible as **Unavailable** and cannot be added.
+
+- Built-in exclusions apply to items without a custom status.
+- Custom exclusions apply to that exact custom status. Excluding **OK** does not
+  automatically exclude a custom status whose logical value is OK.
+- Statuses InvenTree already treats as unavailable (Lost, Destroyed,
+  Quarantined, ...) are not listed, because excluding them would have no effect.
+- Excluded items cannot be allocated or handed out. Request creation is also
+  validated server-side, so the API cannot bypass the public form.
+- Stale keys from a deleted custom status are ignored.
+
 ### Renew, lose, and overdue
 
 - **Renew** extends the due date, up to the configured maximum.
@@ -418,6 +434,7 @@ The scanner accepts:
 | Public request path | `request` | Public form URL segment under `/plugin/loan/` |
 | Public form fields | mixed | Hidden / optional / required per core field |
 | Custom form fields | none | Add arbitrary fields in the Public form tab |
+| Excluded stock statuses | none | Ignore selected built-in/custom statuses in availability, allocation and handout (Availability tab) |
 | Due soon reminder | 2 days | Reminder lead time |
 | Overdue reminder interval | 1 day | Repeat interval for overdue notices |
 | Max active loans per user | 0 | 0 means unlimited |
@@ -455,7 +472,7 @@ python manage.py test inventree_loan
 or with pytest-django:
 
 ```bash
-python manage.py test inventree_loan
+pytest inventree_loan
 ```
 
 The tests expect the plugin app to be enabled, as InvenTree's test runner enables

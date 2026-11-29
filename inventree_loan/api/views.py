@@ -89,6 +89,7 @@ from ..services.requests import (
 from ..services.pickups import mark_ready_for_pickup
 from ..services.custom_fields import custom_field_values
 from ..services.returns import mark_lost, renew_loan, return_loan
+from ..services.statuses import availability_payload, save_excluded_stock_statuses
 from ..services.setup import (
     ensure_setup,
     get_loan_location,
@@ -97,6 +98,7 @@ from ..services.setup import (
 )
 from .serializers import (
     ApproveSerializer,
+    AvailabilitySerializer,
     CheckoutSerializer,
     CustomFieldSerializer,
     DecisionSerializer,
@@ -1790,6 +1792,32 @@ class CustomFieldDetailView(LoanAPIView):
         field.active = False
         field.save(update_fields=["active", "updated"])
         return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class AvailabilityView(LoanAPIView):
+    """Read or update the stock statuses excluded from loans."""
+
+    def get(self, request):
+        if not can_manage_staff(request.user):
+            raise PermissionDenied(
+                "You do not have permission to manage loan availability"
+            )
+        return Response(availability_payload())
+
+    def post(self, request):
+        if not can_manage_staff(request.user):
+            raise PermissionDenied(
+                "You do not have permission to manage loan availability"
+            )
+        serializer = AvailabilitySerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        try:
+            save_excluded_stock_statuses(
+                serializer.validated_data.get("excluded", [])
+            )
+        except ValueError as exc:
+            raise ValidationError({"excluded": str(exc)}) from None
+        return Response(availability_payload())
 
 
 def _csv_safe(value):

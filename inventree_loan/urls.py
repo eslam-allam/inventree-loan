@@ -263,6 +263,11 @@ urlpatterns = [
         name="api_custom_field_detail",
     ),
     path(
+        "api/availability/",
+        _class_view("inventree_loan.api.views", "AvailabilityView"),
+        name="api_availability",
+    ),
+    path(
         "api/staff/<int:pk>/",
         _class_view("inventree_loan.api.views", "StaffDetailView"),
         name="api_staff_detail",
