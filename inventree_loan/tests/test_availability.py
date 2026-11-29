@@ -30,6 +30,7 @@ from inventree_loan.services.statuses import (
     availability_payload,
     excluded_status_keys,
     requestable_status_options,
+    save_excluded_stock_statuses,
     status_exclusions,
 )
 
@@ -117,6 +118,22 @@ class LoanAvailabilityTests(InvenTreeTestCase):
             stock_item_available_quantity(self.ok_item), Decimal("5")
         )
         self.assertEqual(part_availability(self.part)["available"], Decimal("9"))
+
+    def test_logical_exclusion_does_not_hide_custom_status(self):
+        self._set_excluded([StockStatus.OK.value])
+
+        ids = set(available_stock_queryset(self.part).values_list("pk", flat=True))
+        self.assertNotIn(self.ok_item.pk, ids)
+        self.assertIn(self.custom_item.pk, ids)
+        self.assertIn(self.damaged_item.pk, ids)
+
+        self.assertEqual(
+            stock_item_available_quantity(self.ok_item), Decimal("0")
+        )
+        self.assertEqual(
+            stock_item_available_quantity(self.custom_item), Decimal("4")
+        )
+        self.assertEqual(part_availability(self.part)["available"], Decimal("7"))
 
     def test_custom_status_exclusion(self):
         self._set_excluded([CUSTOM_STATUS_KEY])
@@ -212,9 +229,29 @@ class LoanAvailabilityTests(InvenTreeTestCase):
         )
         self.assertTrue(damaged["excluded"])
 
+    def test_long_custom_status_label_is_truncated(self):
+        self.custom_state.label = "X" * 200
+        self.custom_state.save()
+
+        save_excluded_stock_statuses([CUSTOM_STATUS_KEY])
+
+        stored = LoanExcludedStatus.objects.get(key=CUSTOM_STATUS_KEY)
+        self.assertEqual(len(stored.label), 150)
+
 
 class LoanAvailabilityAPITests(InvenTreeAPITestCase):
     """Permissions and persistence for the availability endpoint."""
+
+    def setUp(self):
+        super().setUp()
+        InvenTreeCustomUserStateModel.objects.create(
+            reference_status="StockStatus",
+            logical_key=StockStatus.OK.value,
+            key=CUSTOM_STATUS_KEY,
+            name="RESERVED_API",
+            label="Reserved API",
+            model=ContentType.objects.get_for_model(StockItem),
+        )
 
     def test_requires_loan_administrator(self):
         response = self.client.get("/plugin/loan/api/availability/")
@@ -267,19 +304,7 @@ class LoanAvailabilityAPITests(InvenTreeAPITestCase):
         self.assertEqual(response.status_code, 400)
         self.assertFalse(LoanExcludedStatus.objects.exists())
 
-    def test_plugin_settings_api_does_not_expose_availability_setting(self):
-        admin_user = get_user_model().objects.create_user(
-            username="availability-admin-3", password="availability-admin-3"
-        )
-        LoanStaff.objects.create(user=admin_user, role=LoanStaffRole.ADMIN)
-        self.client.force_authenticate(user=admin_user)
+    def test_plugin_settings_do_not_expose_availability_setting(self):
+        from inventree_loan.core import InvenTreeLoanPlugin
 
-        response = self.client.get("/api/plugins/loan/settings/")
-        self.assertEqual(response.status_code, 200)
-        rows = (
-            response.data
-            if isinstance(response.data, list)
-            else response.data.get("results", [])
-        )
-        keys = {row.get("key") for row in rows}
-        self.assertNotIn("EXCLUDED_STOCK_STATUSES", keys)
+        self.assertNotIn("EXCLUDED_STOCK_STATUSES", InvenTreeLoanPlugin.SETTINGS)

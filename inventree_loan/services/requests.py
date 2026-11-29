@@ -99,10 +99,14 @@ def available_stock_queryset(part=None, part_ids=None):
         return StockItem.objects.none()
 
     logical_excluded, custom_excluded = status_exclusions()
-    allowed_codes = [
-        code for code in StockStatusGroups.AVAILABLE_CODES if code not in logical_excluded
-    ]
-    status_query = Q(status__in=allowed_codes)
+    # Built-in exclusions only apply to items without a custom status.  A
+    # custom status is the effective status for that item, so an item with a
+    # custom status remains requestable even if its logical status is excluded.
+    status_query = Q(status__in=StockStatusGroups.AVAILABLE_CODES)
+    if logical_excluded:
+        status_query &= Q(status_custom_key__isnull=False) | ~Q(
+            status__in=logical_excluded
+        )
     if custom_excluded:
         # Keep items without a custom status, and remove items carrying one of
         # the excluded custom status keys.

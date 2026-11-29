@@ -170,9 +170,12 @@ def save_excluded_stock_statuses(keys) -> set[int]:
 
     with transaction.atomic():
         LoanExcludedStatus.objects.all().delete()
+        label_max = LoanExcludedStatus._meta.get_field("label").max_length
         LoanExcludedStatus.objects.bulk_create(
             [
-                LoanExcludedStatus(key=key, label=options[key]["label"])
+                LoanExcludedStatus(
+                    key=key, label=str(options[key]["label"])[:label_max]
+                )
                 for key in sorted(cleaned)
             ]
         )

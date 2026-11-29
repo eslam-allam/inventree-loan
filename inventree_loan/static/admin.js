@@ -4134,7 +4134,13 @@ function AvailabilityPanel({ context }) {
             ? h(M.Alert, { color: 'green' }, 'Availability settings saved.')
             : null,
         data === null
-            ? h(Loading)
+            ? error
+                ? h(
+                      M.Button,
+                      { variant: 'default', onClick: load },
+                      'Retry'
+                  )
+                : h(Loading)
             : h(
                   M.Stack,
                   { gap: 'md' },
