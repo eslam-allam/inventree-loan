@@ -9,15 +9,8 @@ public catalogue, allocation and handout agree on the same rules.
 
 from __future__ import annotations
 
-import json
-
+from django.db import transaction
 from django.utils.translation import gettext_lazy as _
-
-from ..config import (
-    EXCLUDED_STATUSES_SETTING,
-    get_excluded_stock_statuses,
-    set_setting,
-)
 
 
 def _available_logical_codes() -> set[int]:
@@ -82,10 +75,17 @@ def requestable_status_options() -> list[dict]:
     return options
 
 
+def stored_excluded_keys() -> set[int]:
+    """Return the raw status keys stored in the database."""
+    from ..models import LoanExcludedStatus
+
+    return set(LoanExcludedStatus.objects.values_list("key", flat=True))
+
+
 def excluded_status_keys() -> set[int]:
     """Return configured exclusions which still map to a requestable status."""
     known = {option["key"] for option in requestable_status_options()}
-    return get_excluded_stock_statuses() & known
+    return stored_excluded_keys() & known
 
 
 def status_exclusions() -> tuple[set[int], set[int]]:
@@ -96,7 +96,7 @@ def status_exclusions() -> tuple[set[int], set[int]]:
     status are treated as custom keys; stale keys simply never match a stock
     item and are harmless.
     """
-    excluded = get_excluded_stock_statuses()
+    excluded = stored_excluded_keys()
     if not excluded:
         return set(), set()
 
@@ -149,8 +149,10 @@ def save_excluded_stock_statuses(keys) -> set[int]:
     Raises ``ValueError`` for keys which are not currently requestable.  This
     prevents a stale or fabricated status key from being stored.
     """
-    known = {option["key"] for option in requestable_status_options()}
-    cleaned: set[int] = set()
+    from ..models import LoanExcludedStatus
+
+    options = {option["key"]: option for option in requestable_status_options()}
+    cleaned: dict[int, dict] = {}
 
     for value in keys or []:
         try:
@@ -159,15 +161,19 @@ def save_excluded_stock_statuses(keys) -> set[int]:
             raise ValueError(
                 str(_("Invalid stock status key: %(value)s")) % {"value": value}
             ) from None
-        if key not in known:
+        if key not in options:
             raise ValueError(
                 str(_("Stock status %(key)s is not available for loan requests"))
                 % {"key": key}
             )
-        cleaned.add(key)
+        cleaned[key] = options[key]
 
-    set_setting(
-        EXCLUDED_STATUSES_SETTING,
-        json.dumps(sorted(cleaned)),
-    )
-    return cleaned
+    with transaction.atomic():
+        LoanExcludedStatus.objects.all().delete()
+        LoanExcludedStatus.objects.bulk_create(
+            [
+                LoanExcludedStatus(key=key, label=options[key]["label"])
+                for key in sorted(cleaned)
+            ]
+        )
+    return set(cleaned)

@@ -1,6 +1,5 @@
 """Tests for excluded stock statuses and availability rules."""
 
-import json
 from decimal import Decimal
 
 from common.models import InvenTreeCustomUserStateModel
@@ -12,8 +11,8 @@ from part.models import Part, PartCategory
 from stock.models import StockItem, StockLocation
 from stock.status_codes import StockStatus
 
-from inventree_loan.config import get_excluded_stock_statuses, set_setting
 from inventree_loan.models import (
+    LoanExcludedStatus,
     LoanRequest,
     LoanRequestLine,
     LoanRequestStatus,
@@ -83,25 +82,11 @@ class LoanAvailabilityTests(InvenTreeTestCase):
         )
         LoanStaff.objects.create(user=self.desk_user, role=LoanStaffRole.DESK)
 
-    def tearDown(self):
-        set_setting("EXCLUDED_STOCK_STATUSES", "")
-        super().tearDown()
-
     def _set_excluded(self, keys):
-        set_setting("EXCLUDED_STOCK_STATUSES", json.dumps(keys))
-
-    def test_setting_parser_accepts_json_and_csv(self):
-        set_setting("EXCLUDED_STOCK_STATUSES", "")
-        self.assertEqual(get_excluded_stock_statuses(), set())
-
-        set_setting("EXCLUDED_STOCK_STATUSES", "[55]")
-        self.assertEqual(get_excluded_stock_statuses(), {55})
-
-        set_setting("EXCLUDED_STOCK_STATUSES", "55, 1001")
-        self.assertEqual(get_excluded_stock_statuses(), {55, 1001})
-
-        set_setting("EXCLUDED_STOCK_STATUSES", "not-a-list")
-        self.assertEqual(get_excluded_stock_statuses(), set())
+        LoanExcludedStatus.objects.all().delete()
+        LoanExcludedStatus.objects.bulk_create(
+            [LoanExcludedStatus(key=int(key)) for key in keys]
+        )
 
     def test_status_options_include_custom_available_status(self):
         options = requestable_status_options()
@@ -231,10 +216,6 @@ class LoanAvailabilityTests(InvenTreeTestCase):
 class LoanAvailabilityAPITests(InvenTreeAPITestCase):
     """Permissions and persistence for the availability endpoint."""
 
-    def tearDown(self):
-        set_setting("EXCLUDED_STOCK_STATUSES", "")
-        super().tearDown()
-
     def test_requires_loan_administrator(self):
         response = self.client.get("/plugin/loan/api/availability/")
         self.assertEqual(response.status_code, 403)
@@ -261,7 +242,7 @@ class LoanAvailabilityAPITests(InvenTreeAPITestCase):
             [StockStatus.DAMAGED.value, CUSTOM_STATUS_KEY],
         )
         self.assertEqual(
-            get_excluded_stock_statuses(),
+            set(LoanExcludedStatus.objects.values_list("key", flat=True)),
             {StockStatus.DAMAGED.value, CUSTOM_STATUS_KEY},
         )
 
@@ -269,7 +250,7 @@ class LoanAvailabilityAPITests(InvenTreeAPITestCase):
             "/plugin/loan/api/availability/", {"excluded": []}, format="json"
         )
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(get_excluded_stock_statuses(), set())
+        self.assertFalse(LoanExcludedStatus.objects.exists())
 
     def test_rejects_unknown_status_key(self):
         admin_user = get_user_model().objects.create_user(
@@ -284,4 +265,21 @@ class LoanAvailabilityAPITests(InvenTreeAPITestCase):
             format="json",
         )
         self.assertEqual(response.status_code, 400)
-        self.assertEqual(get_excluded_stock_statuses(), set())
+        self.assertFalse(LoanExcludedStatus.objects.exists())
+
+    def test_plugin_settings_api_does_not_expose_availability_setting(self):
+        admin_user = get_user_model().objects.create_user(
+            username="availability-admin-3", password="availability-admin-3"
+        )
+        LoanStaff.objects.create(user=admin_user, role=LoanStaffRole.ADMIN)
+        self.client.force_authenticate(user=admin_user)
+
+        response = self.client.get("/api/plugins/loan/settings/")
+        self.assertEqual(response.status_code, 200)
+        rows = (
+            response.data
+            if isinstance(response.data, list)
+            else response.data.get("results", [])
+        )
+        keys = {row.get("key") for row in rows}
+        self.assertNotIn("EXCLUDED_STOCK_STATUSES", keys)

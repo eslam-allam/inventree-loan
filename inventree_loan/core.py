@@ -270,17 +270,6 @@ class InvenTreeLoanPlugin(
             "default": "required",
             "choices": [("hidden", _("Hidden")), ("optional", _("Optional")), ("required", _("Required"))],
         },
-        "EXCLUDED_STOCK_STATUSES": {
-            "name": _("Excluded stock statuses"),
-            "description": _(
-                "Stock items with these statuses are ignored by the public "
-                "catalogue and cannot be requested, allocated or handed out. "
-                "Configure this from the Availability tab on the plugin "
-                "settings page."
-            ),
-            "default": "[]",
-            "hidden": True,
-        },
     }
 
     def setup_urls(self):

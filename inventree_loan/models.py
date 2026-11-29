@@ -1065,3 +1065,38 @@ class LoanStaff(LoanBaseModel):
         return cls.objects.filter(
             user=user, active=True, role=LoanStaffRole.ADMIN
         ).exists()
+
+
+class LoanExcludedStatus(LoanBaseModel):
+    """A stock status which is excluded from loan availability.
+
+    Stored as plugin data rather than a plugin setting so the value does not
+    appear as a raw field in InvenTree's auto-generated plugin settings list.
+    """
+
+    key = models.PositiveIntegerField(
+        unique=True,
+        verbose_name=_("Status key"),
+    )
+    label = models.CharField(
+        max_length=150,
+        blank=True,
+        verbose_name=_("Label"),
+    )
+
+    class Meta:
+        ordering = ["key"]
+        verbose_name = _("Excluded stock status")
+        verbose_name_plural = _("Excluded stock statuses")
+
+    def __str__(self) -> str:
+        return self.label or str(self.key)
+
+    @classmethod
+    def check_user_permission(cls, user, permission: str) -> bool:
+        """Loan administrators can view the configured exclusions."""
+        if not user or not user.is_authenticated:
+            return False
+        from .permissions import can_manage_staff
+
+        return can_manage_staff(user)

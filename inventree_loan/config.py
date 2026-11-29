@@ -7,7 +7,6 @@ and Django app loading can happen before the plugin registry is ready.
 
 from __future__ import annotations
 
-import json
 import re
 from typing import Any
 
@@ -15,9 +14,6 @@ PLUGIN_SLUG = "loan"
 
 #: Path of the native plugin route declared by ``get_ui_routes``.
 MANAGEMENT_ROUTE = "management"
-
-#: Plugin setting which stores the stock statuses excluded from loans.
-EXCLUDED_STATUSES_SETTING = "EXCLUDED_STOCK_STATUSES"
 
 
 def get_frontend_base() -> str:
@@ -137,13 +133,13 @@ def get_plugin():
         return None
 
 
-def get_setting(key: str, default: Any = None, *, cache: bool = False) -> Any:
+def get_setting(key: str, default: Any = None) -> Any:
     """Read a plugin setting without raising during startup/migrations."""
     plugin = get_plugin()
     if plugin is None:
         return default
     try:
-        return plugin.get_setting(key, cache=cache, backup_value=default)
+        return plugin.get_setting(key, backup_value=default)
     except Exception:  # pragma: no cover - settings table may not exist yet
         return default
 
@@ -153,43 +149,6 @@ def set_setting(key: str, value: Any) -> None:
     plugin = get_plugin()
     if plugin is not None:
         plugin.set_setting(key, value)
-
-
-def get_excluded_stock_statuses() -> set[int]:
-    """Return the stock status keys which are excluded from loans.
-
-    The setting is stored as a JSON list of integer status keys.  A plain
-    comma-separated string is also accepted for older installs or manual
-    configuration.  Invalid entries are ignored so a malformed setting can
-    never break availability calculations.
-    """
-    raw = get_setting(EXCLUDED_STATUSES_SETTING, "", cache=True)
-    if raw is None or raw == "":
-        return set()
-
-    if isinstance(raw, str):
-        text = raw.strip()
-        if not text:
-            return set()
-        try:
-            parsed = json.loads(text)
-        except (TypeError, ValueError):
-            parsed = text.split(",")
-        values = parsed if isinstance(parsed, (list, tuple, set)) else [parsed]
-    elif isinstance(raw, (int, float)):
-        values = [raw]
-    elif isinstance(raw, (list, tuple, set)):
-        values = raw
-    else:  # pragma: no cover - defensive against unexpected config values
-        return set()
-
-    keys = set()
-    for value in values:
-        try:
-            keys.add(int(str(value).strip()))
-        except (TypeError, ValueError):
-            continue
-    return keys
 
 
 def get_model_setting(key: str):
