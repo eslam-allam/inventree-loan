@@ -3691,6 +3691,9 @@ function PublicFormPanel({ context }) {
         };
     }, [api, reloadKey]);
 
+    const updateForm = (key, value) =>
+        setForm((current) => ({ ...current, [key]: value }));
+
     const openNew = () => {
         setEditing(null);
         setFormError('');
@@ -3977,10 +3980,7 @@ function PublicFormPanel({ context }) {
                     label: 'Label',
                     value: form.label,
                     onChange: (event) =>
-                        setForm((current) => ({
-                            ...current,
-                            label: event.currentTarget.value
-                        })),
+                        updateForm('label', event.currentTarget.value),
                     required: true
                 }),
                 h(M.TextInput, {
@@ -3990,10 +3990,7 @@ function PublicFormPanel({ context }) {
                     value: form.key,
                     disabled: Boolean(editing),
                     onChange: (event) =>
-                        setForm((current) => ({
-                            ...current,
-                            key: event.currentTarget.value
-                        }))
+                        updateForm('key', event.currentTarget.value)
                 }),
                 h(M.Select, {
                     label: 'Field type',
@@ -4001,28 +3998,19 @@ function PublicFormPanel({ context }) {
                     value: form.field_type,
                     allowDeselect: false,
                     onChange: (value) =>
-                        setForm((current) => ({
-                            ...current,
-                            field_type: value || 'text'
-                        }))
+                        updateForm('field_type', value || 'text')
                 }),
                 h(M.TextInput, {
                     label: 'Placeholder',
                     value: form.placeholder,
                     onChange: (event) =>
-                        setForm((current) => ({
-                            ...current,
-                            placeholder: event.currentTarget.value
-                        }))
+                        updateForm('placeholder', event.currentTarget.value)
                 }),
                 h(M.TextInput, {
                     label: 'Help text',
                     value: form.help_text,
                     onChange: (event) =>
-                        setForm((current) => ({
-                            ...current,
-                            help_text: event.currentTarget.value
-                        }))
+                        updateForm('help_text', event.currentTarget.value)
                 }),
                 form.field_type === 'select'
                     ? h(M.Textarea, {
@@ -4031,10 +4019,7 @@ function PublicFormPanel({ context }) {
                           minRows: 4,
                           value: form.options_text,
                           onChange: (event) =>
-                              setForm((current) => ({
-                                  ...current,
-                                  options_text: event.currentTarget.value
-                              }))
+                              updateForm('options_text', event.currentTarget.value)
                       })
                     : null,
                 h(
@@ -4044,19 +4029,13 @@ function PublicFormPanel({ context }) {
                         label: 'Required',
                         checked: Boolean(form.required),
                         onChange: (event) =>
-                            setForm((current) => ({
-                                ...current,
-                                required: event.currentTarget.checked
-                            }))
+                            updateForm('required', event.currentTarget.checked)
                     }),
                     h(M.Switch, {
                         label: 'Active',
                         checked: Boolean(form.active),
                         onChange: (event) =>
-                            setForm((current) => ({
-                                ...current,
-                                active: event.currentTarget.checked
-                            }))
+                            updateForm('active', event.currentTarget.checked)
                     })
                 ),
                 h(ErrorAlert, { error: formError }),
