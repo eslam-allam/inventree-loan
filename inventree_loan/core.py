@@ -139,6 +139,38 @@ class InvenTreeLoanPlugin(
             "default": True,
             "validator": bool,
         },
+        "REQUIRE_RESPONSIBLE_APPROVAL": {
+            "name": _("Require responsible owner approval"),
+            "description": _(
+                "After the initial approval and allocation, each approved part "
+                "with a responsible owner must also be approved by that owner "
+                "before the request can be marked ready or handed out."
+            ),
+            "default": False,
+            "validator": bool,
+        },
+        "REQUIRE_STOCK_OWNER_APPROVAL": {
+            "name": _("Require stock owner approval"),
+            "description": _(
+                "Allocated stock items with an owner must be approved by that "
+                "owner before the request can be marked ready or handed out."
+            ),
+            "default": False,
+            "validator": bool,
+        },
+        "STOCK_OWNER_APPROVAL_POLICY": {
+            "name": _("Part and stock owner approval policy"),
+            "description": _(
+                "When both the part responsible owner and the allocated stock "
+                "owner apply, require both approvals or let the stock owner "
+                "replace the part owner for that line."
+            ),
+            "default": "both",
+            "choices": [
+                ("both", _("Both must approve")),
+                ("stock_owner", _("Stock owner takes precedence")),
+            ],
+        },
         "ALLOW_DIRECT_CHECKOUT": {
             "name": _("Allow walk-in checkout"),
             "description": _("Loan desk staff can create a loan without a prior request."),

@@ -19,6 +19,7 @@ class LoanRequestStatus(models.TextChoices):
     """Lifecycle states for a loan request."""
 
     PENDING = "pending", _("Pending approval")
+    RESPONSIBLE_APPROVAL = "responsible_approval", _("Awaiting owner approval")
     APPROVED = "approved", _("Approved")
     PARTIALLY_APPROVED = "partially_approved", _("Partially approved")
     READY_FOR_PICKUP = "ready_for_pickup", _("Ready for pickup")
@@ -78,6 +79,8 @@ class LoanEventType(models.TextChoices):
 
     REQUESTED = "requested", _("Request submitted")
     APPROVED = "approved", _("Request approved")
+    RESPONSIBLE_APPROVED = "responsible_approved", _("Responsible approval")
+    STOCK_OWNER_APPROVED = "stock_owner_approved", _("Stock owner approval")
     READY_FOR_PICKUP = "ready_for_pickup", _("Ready for pickup")
     PICKUP_COLLECTED = "pickup_collected", _("Pickup collected")
     REJECTED = "rejected", _("Request rejected")
@@ -207,6 +210,7 @@ class LoanRequest(LoanBaseModel):
         """Return True if the request can still be acted on."""
         return self.status in {
             LoanRequestStatus.PENDING,
+            LoanRequestStatus.RESPONSIBLE_APPROVAL,
             LoanRequestStatus.APPROVED,
             LoanRequestStatus.PARTIALLY_APPROVED,
             LoanRequestStatus.READY_FOR_PICKUP,
@@ -466,6 +470,28 @@ class LoanRequestLine(models.Model):
         verbose_name=_("Approved quantity"),
     )
     notes = models.TextField(blank=True, verbose_name=_("Line notes"))
+    responsible_owner = models.ForeignKey(
+        "users.Owner",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="+",
+        verbose_name=_("Responsible owner"),
+    )
+    responsible_approved_at = models.DateTimeField(
+        null=True, blank=True, verbose_name=_("Responsible approved at")
+    )
+    responsible_approved_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="loan_lines_responsibly_approved",
+        verbose_name=_("Responsible approved by"),
+    )
+    responsible_notes = models.TextField(
+        blank=True, verbose_name=_("Responsible approval notes")
+    )
 
     class Meta:
         ordering = ["pk"]
@@ -495,6 +521,21 @@ class LoanRequestLine(models.Model):
     def is_fully_allocated(self) -> bool:
         """Return True when all approved stock for this line is allocated."""
         return self.allocated_quantity >= self.approved_quantity
+
+    @property
+    def responsible_required(self) -> bool:
+        """Return True when this approved line needs a responsible approval."""
+        return self.approved_quantity > 0 and self.responsible_owner_id is not None
+
+    @property
+    def responsible_approved(self) -> bool:
+        """Return True when the responsible owner has approved this line."""
+        return self.responsible_approved_at is not None
+
+    @property
+    def responsible_pending(self) -> bool:
+        """Return True when responsible approval is still outstanding."""
+        return self.responsible_required and not self.responsible_approved
 
     def clean(self):
         """Validate line data."""
@@ -547,6 +588,28 @@ class LoanRequestAllocation(LoanBaseModel):
         related_name="loan_request_allocations",
         verbose_name=_("Allocated by"),
     )
+    stock_owner = models.ForeignKey(
+        "users.Owner",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="+",
+        verbose_name=_("Stock owner"),
+    )
+    stock_owner_approved_at = models.DateTimeField(
+        null=True, blank=True, verbose_name=_("Stock owner approved at")
+    )
+    stock_owner_approved_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="loan_allocations_stock_owner_approved",
+        verbose_name=_("Stock owner approved by"),
+    )
+    stock_owner_notes = models.TextField(
+        blank=True, verbose_name=_("Stock owner approval notes")
+    )
 
     class Meta:
         ordering = ["line_id", "pk"]
@@ -565,6 +628,21 @@ class LoanRequestAllocation(LoanBaseModel):
 
     def __str__(self) -> str:
         return f"{self.line.part} / {self.stock_item} x {self.quantity}"
+
+    @property
+    def stock_owner_required(self) -> bool:
+        """Return True when this allocated stock has an owner approval."""
+        return self.stock_owner_id is not None and self.quantity > 0
+
+    @property
+    def stock_owner_approved(self) -> bool:
+        """Return True when the stock owner has approved this allocation."""
+        return self.stock_owner_approved_at is not None
+
+    @property
+    def stock_owner_pending(self) -> bool:
+        """Return True when stock-owner approval is still outstanding."""
+        return self.stock_owner_required and not self.stock_owner_approved
 
     def clean(self):
         """Validate the allocation against its line and stock item."""

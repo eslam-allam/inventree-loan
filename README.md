@@ -303,6 +303,26 @@ Anonymous requesters receive approval, partial approval and rejection updates at
 the email address they provided, and can follow the request through their
 tracking link.
 
+### Part and stock owner approvals
+
+Two optional approval layers can run after the loan approver has reviewed the
+quantities and the stock has been allocated.
+
+- **Require responsible owner approval** uses the part's InvenTree responsible
+  owner. Every approved line with a responsible owner waits for that owner.
+- **Require stock owner approval** uses the owner of each allocated stock item.
+  Every owned allocation waits for its stock owner.
+- When both apply, **Part and stock owner approval policy** decides whether both
+  must approve or the stock owner replaces the part owner for that line.
+- Group owners are satisfied by any active member of the group.
+- A line must be fully allocated before either owner can approve it.
+- The request moves to **Awaiting owner approval** until every applicable
+  owner has approved. Ready-for-pickup and handout remain blocked.
+- Changing an approved quantity resets that line's part-owner approval. Changing
+  or replacing an allocation resets that allocation's stock-owner approval.
+- Owners do not need a loan staff role. They can see the request from the Loans
+  page and receive an in-app notification and email when enabled.
+
 ### Pack and mark ready for pickup
 
 1. Open an approved or partially approved request. A pickup box reference is
@@ -440,6 +460,9 @@ The scanner accepts:
 | Max active loans per user | 0 | 0 means unlimited |
 | Max items per request | 25 | Request line limit |
 | Require approval | on | Requests must be approved before handout |
+| Require responsible owner approval | off | Part responsible owners approve their approved lines |
+| Require stock owner approval | off | Allocated stock owners approve their stock |
+| Part/stock owner policy | both | `both` or `stock_owner` takes precedence |
 | Allow walk-in checkout | on | Desk staff can create direct loans |
 | Allow renewals / max renewals | on / 1 | Renewal policy |
 | Require responsibility acknowledgement | on | Requester agreement checkbox |

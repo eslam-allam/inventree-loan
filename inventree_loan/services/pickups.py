@@ -42,9 +42,25 @@ def mark_ready_for_pickup(
 
     request = (
         LoanRequest.objects.select_for_update()
-        .prefetch_related("lines__allocations")
+        .prefetch_related("lines__allocations", "lines__part")
         .get(pk=request.pk)
     )
+    from .responsible import (
+        pending_owner_approvals,
+        refresh_approval_status,
+        release_disabled_responsible_approval,
+    )
+
+    release_disabled_responsible_approval(request)
+    refresh_approval_status(request)
+    pending_parts, pending_stock = pending_owner_approvals(request)
+    if pending_parts or pending_stock:
+        pending = [line.part.name for line in pending_parts]
+        pending.extend(str(allocation.stock_item) for allocation in pending_stock)
+        raise ValidationError(
+            _("Owner approval is still required for: %(items)s")
+            % {"items": ", ".join(pending)}
+        )
     if request.status not in {
         LoanRequestStatus.APPROVED,
         LoanRequestStatus.PARTIALLY_APPROVED,

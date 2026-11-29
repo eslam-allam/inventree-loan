@@ -180,6 +180,13 @@ urlpatterns = [
         name="api_request_reject",
     ),
     path(
+        "api/requests/<int:pk>/responsible-approve/",
+        _class_view(
+            "inventree_loan.api.views", "RequestResponsibleApproveView"
+        ),
+        name="api_request_responsible_approve",
+    ),
+    path(
         "api/requests/<int:pk>/cancel/",
         _class_view("inventree_loan.api.views", "RequestCancelView"),
         name="api_request_cancel",

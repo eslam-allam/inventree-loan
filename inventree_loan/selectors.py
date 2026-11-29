@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from django.db.models import Q, QuerySet
 
-from .models import Loan, LoanEvent, LoanRequest
+from .models import Loan, LoanEvent, LoanRequest, LoanRequestStatus
 from .permissions import can_view_all
 
 
@@ -19,7 +19,37 @@ def visible_requests(user) -> QuerySet[LoanRequest]:
     )
     if can_view_all(user):
         return queryset
-    return queryset.filter(requester=user)
+
+    from .config import (
+        require_responsible_approval,
+        require_stock_owner_approval,
+    )
+    from .services.responsible import responsible_owner_ids_for_user
+
+    owner_ids = responsible_owner_ids_for_user(user)
+    condition = Q(requester=user)
+    if owner_ids:
+        approval_statuses = [
+            LoanRequestStatus.RESPONSIBLE_APPROVAL,
+            LoanRequestStatus.APPROVED,
+            LoanRequestStatus.PARTIALLY_APPROVED,
+            LoanRequestStatus.READY_FOR_PICKUP,
+            LoanRequestStatus.PARTIALLY_FULFILLED,
+        ]
+        if require_responsible_approval():
+            condition |= Q(
+                lines__responsible_owner_id__in=owner_ids,
+                lines__approved_quantity__gt=0,
+                status__in=approval_statuses,
+            )
+        if require_stock_owner_approval():
+            condition |= Q(
+                lines__allocations__stock_owner_id__in=owner_ids,
+                lines__allocations__quantity__gt=0,
+                lines__approved_quantity__gt=0,
+                status__in=approval_statuses,
+            )
+    return queryset.filter(condition).distinct()
 
 
 def visible_loans(user) -> QuerySet[Loan]:
@@ -57,6 +87,8 @@ def request_with_lines(user, pk: int) -> LoanRequest | None:
         .prefetch_related(
             "lines__part",
             "lines__stock_item",
+            "lines__responsible_owner",
+            "lines__allocations__stock_owner",
             "lines__allocations__stock_item__location",
             "events",
         )

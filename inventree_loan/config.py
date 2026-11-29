@@ -151,6 +151,24 @@ def set_setting(key: str, value: Any) -> None:
         plugin.set_setting(key, value)
 
 
+def require_responsible_approval() -> bool:
+    """Return True when part responsible-owner approval is enabled."""
+    return bool(get_setting("REQUIRE_RESPONSIBLE_APPROVAL", False))
+
+
+def require_stock_owner_approval() -> bool:
+    """Return True when allocated stock-owner approval is enabled."""
+    return bool(get_setting("REQUIRE_STOCK_OWNER_APPROVAL", False))
+
+
+def stock_owner_approval_policy() -> str:
+    """Return how part and stock owner approvals interact."""
+    policy = str(
+        get_setting("STOCK_OWNER_APPROVAL_POLICY", "both") or "both"
+    )
+    return policy if policy in {"both", "stock_owner"} else "both"
+
+
 def get_model_setting(key: str):
     """Return a model-valued setting as an instance or numeric primary key."""
     return get_setting(key, None)

@@ -164,6 +164,144 @@ def notify_request_decided(request):
     )
 
 
+def notify_request_awaiting_responsible(request):
+    """Tell the requester that owners still need to approve."""
+    from .responsible import pending_owner_approvals
+
+    name = f"Loan request {request.reference} awaiting owner approval"
+    pending_parts, pending_stock = pending_owner_approvals(request)
+    owners = {
+        line.responsible_owner.name()
+        for line in pending_parts
+        if line.responsible_owner is not None
+    }
+    owners.update(
+        allocation.stock_owner.name()
+        for allocation in pending_stock
+        if allocation.stock_owner is not None
+    )
+    owners = sorted(owners)
+    parts = ["Your request has been approved for the quantities shown."]
+    if owners:
+        parts.append("Waiting for owner approval from: " + ", ".join(owners) + ".")
+    message = " ".join(parts)
+    link = request_link(request)
+    notify_user(request.requester, name, message, target=request, link=link)
+    send_email_address(
+        request.requester_email_display, name, f"{message}\n\n{link}"
+    )
+
+
+def notify_responsible_requested(request, lines):
+    """Notify responsible owners about approved lines waiting for them."""
+    from .responsible import owner_users, part_approval_required
+
+    link = request_link(request)
+    grouped: dict[int, dict] = {}
+    missing_owners = set()
+
+    for line in lines:
+        if not part_approval_required(line) or line.responsible_approved:
+            continue
+        users = owner_users(line.responsible_owner)
+        if not users:
+            missing_owners.add(
+                line.responsible_owner.name()
+                if line.responsible_owner is not None
+                else str(line.part)
+            )
+            continue
+        for user in users:
+            entry = grouped.setdefault(
+                user.pk, {"user": user, "parts": []}
+            )
+            entry["parts"].append(
+                f"{line.part.name} x {line.approved_quantity}"
+            )
+
+    for entry in grouped.values():
+        user = entry["user"]
+        parts = ", ".join(entry["parts"])
+        name = f"Approval needed for {request.reference}"
+        message = f"You are responsible for: {parts}."
+        notify_user(user, name, message, target=request, link=link)
+        send_email(user, name, f"{message}\n\n{link}")
+
+    if missing_owners:
+        managers = manager_users()
+        name = f"Responsible owner missing for {request.reference}"
+        message = (
+            "These responsible owners have no active users and cannot approve: "
+            + ", ".join(sorted(missing_owners))
+            + "."
+        )
+        notify_users(managers, name, message, target=request, link=link)
+        for user in managers:
+            send_email(user, name, f"{message}\n\n{link}")
+
+
+def notify_stock_owners_requested(request, allocations):
+    """Notify stock owners about allocated items waiting for approval."""
+    from .responsible import owner_users, stock_approval_required
+
+    link = request_link(request)
+    grouped: dict[int, dict] = {}
+    missing_owners = set()
+
+    for allocation in allocations:
+        if not stock_approval_required(allocation):
+            continue
+        if allocation.stock_owner_approved:
+            continue
+        users = owner_users(allocation.stock_owner)
+        if not users:
+            missing_owners.add(
+                allocation.stock_owner.name()
+                if allocation.stock_owner is not None
+                else str(allocation.stock_item)
+            )
+            continue
+        for user in users:
+            entry = grouped.setdefault(
+                user.pk, {"user": user, "items": []}
+            )
+            entry["items"].append(
+                f"{allocation.stock_item} x {allocation.quantity}"
+            )
+
+    for entry in grouped.values():
+        user = entry["user"]
+        items = ", ".join(entry["items"])
+        name = f"Stock approval needed for {request.reference}"
+        message = f"You own allocated stock waiting for approval: {items}."
+        notify_user(user, name, message, target=request, link=link)
+        send_email(user, name, f"{message}\n\n{link}")
+
+    if missing_owners:
+        managers = manager_users()
+        name = f"Stock owner missing for {request.reference}"
+        message = (
+            "These stock owners have no active users and cannot approve: "
+            + ", ".join(sorted(missing_owners))
+            + "."
+        )
+        notify_users(managers, name, message, target=request, link=link)
+        for user in managers:
+            send_email(user, name, f"{message}\n\n{link}")
+
+
+def notify_responsible_complete(request):
+    """Notify the initial approver that all responsible owners have approved."""
+    name = f"Owner approval complete for {request.reference}"
+    message = "All required owners have approved. The request can be prepared for pickup."
+    link = request_link(request)
+    recipients = [request.decided_by] if request.decided_by_id else []
+    recipients.extend(manager_users())
+    notify_users(recipients, name, message, target=request, link=link)
+    for user in recipients:
+        send_email(user, name, f"{message}\n\n{link}")
+
+
 def notify_request_cancelled(request):
     """Notify the requester that a request was cancelled."""
     name = f"Loan request {request.reference} cancelled"

@@ -11,7 +11,11 @@ from django.db.models import Count, DecimalField, ExpressionWrapper, F, Q, Sum
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 
-from ..config import get_loanable_category, get_setting
+from ..config import (
+    get_loanable_category,
+    get_setting,
+    require_responsible_approval,
+)
 from ..models import (
     Loan,
     LoanEvent,
@@ -22,7 +26,12 @@ from ..models import (
 )
 from ..permissions import can_request
 from ..utils import clean_signature, local_today
-from .notifications import notify_request_decided, notify_request_submitted
+from .notifications import (
+    notify_request_awaiting_responsible,
+    notify_request_decided,
+    notify_request_submitted,
+    notify_responsible_requested,
+)
 from .statuses import status_exclusions, status_is_excluded
 
 
@@ -808,15 +817,18 @@ def approve_request(
 
     request = (
         LoanRequest.objects.select_for_update()
-        .prefetch_related("lines__allocations", "lines__part")
+        .prefetch_related("lines__allocations", "lines__part__responsible_owner")
         .get(pk=request.pk)
     )
     if request.status not in {
         LoanRequestStatus.PENDING,
+        LoanRequestStatus.RESPONSIBLE_APPROVAL,
         LoanRequestStatus.PARTIALLY_APPROVED,
     }:
         raise ValidationError(
-            _("Only pending or partially approved requests can be approved")
+            _(
+                "Only pending, responsible-approval or partially approved requests can be approved"
+            )
         )
 
     lines = list(request.lines.all())
@@ -835,6 +847,7 @@ def approve_request(
                 ) from None
             approval_map[line_id] = quantity
 
+    changed_lines = []
     for line in lines:
         if approvals is None:
             target = line.quantity
@@ -882,7 +895,28 @@ def approve_request(
 
         if target != line.approved_quantity:
             line.approved_quantity = target
-            line.save(update_fields=["approved_quantity"])
+            # A changed approval needs a fresh decision from the part's
+            # responsible owner.  Snapshot the owner now so later changes to
+            # the part do not disturb an in-flight request.
+            if require_responsible_approval():
+                line.responsible_owner = (
+                    line.part.responsible_owner if target > 0 else None
+                )
+            else:
+                line.responsible_owner = None
+            line.responsible_approved_at = None
+            line.responsible_approved_by = None
+            line.responsible_notes = ""
+            line.save(
+                update_fields=[
+                    "approved_quantity",
+                    "responsible_owner",
+                    "responsible_approved_at",
+                    "responsible_approved_by",
+                    "responsible_notes",
+                ]
+            )
+            changed_lines.append(line)
 
     lines = list(request.lines.select_related("part"))
     if not any(line.approved_quantity > 0 for line in lines):
@@ -893,11 +927,17 @@ def approve_request(
     fully_approved = all(
         line.approved_quantity >= line.quantity for line in lines
     )
-    request.status = (
-        LoanRequestStatus.APPROVED
-        if fully_approved
-        else LoanRequestStatus.PARTIALLY_APPROVED
-    )
+    from .responsible import has_pending_owner_approvals
+
+    awaiting_responsible = has_pending_owner_approvals(request)
+    if awaiting_responsible:
+        request.status = LoanRequestStatus.RESPONSIBLE_APPROVAL
+    else:
+        request.status = (
+            LoanRequestStatus.APPROVED
+            if fully_approved
+            else LoanRequestStatus.PARTIALLY_APPROVED
+        )
     if request.decided_by_id is None:
         request.decided_by = actor
         request.decided_at = timezone.now()
@@ -928,7 +968,12 @@ def approve_request(
         notes=(notes or "").strip()
         or f"Approved quantities: {approved_text}",
     )
-    notify_request_decided(request)
+    if awaiting_responsible:
+        if changed_lines:
+            notify_responsible_requested(request, changed_lines)
+            notify_request_awaiting_responsible(request)
+    else:
+        notify_request_decided(request)
     return request
 
 
@@ -943,10 +988,13 @@ def reject_request(request: LoanRequest, actor, notes: str = "") -> LoanRequest:
     request = LoanRequest.objects.select_for_update().get(pk=request.pk)
     if request.status not in {
         LoanRequestStatus.PENDING,
+        LoanRequestStatus.RESPONSIBLE_APPROVAL,
         LoanRequestStatus.PARTIALLY_APPROVED,
     }:
         raise ValidationError(
-            _("Only pending or partially approved requests can be rejected")
+            _(
+                "Only pending, responsible-approval or partially approved requests can be rejected"
+            )
         )
 
     from ..models import LoanRequestAllocation

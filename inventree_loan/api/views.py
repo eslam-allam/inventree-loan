@@ -88,6 +88,13 @@ from ..services.requests import (
 )
 from ..services.pickups import mark_ready_for_pickup
 from ..services.custom_fields import custom_field_values
+from ..services.responsible import (
+    approve_owner_approvals,
+    part_approval_required,
+    pending_owner_approvals,
+    responsible_owner_ids_for_user,
+    stock_approval_required,
+)
 from ..services.returns import mark_lost, renew_loan, return_loan
 from ..services.statuses import availability_payload, save_excluded_stock_statuses
 from ..services.setup import (
@@ -107,6 +114,7 @@ from .serializers import (
     PublicRequestLookupSerializer,
     ReadyForPickupSerializer,
     RenewSerializer,
+    ResponsibleApprovalSerializer,
     RequestAllocateSerializer,
     RequestCreateSerializer,
     ReturnSerializer,
@@ -133,6 +141,7 @@ def _web_url(path: str) -> str:
 
 REQUEST_OPEN_STATUSES = [
     "pending",
+    "responsible_approval",
     "approved",
     "partially_approved",
     "ready_for_pickup",
@@ -359,7 +368,7 @@ def _request_summary_data(
         "loan_returned_at": _iso(loan.returned_at) if loan else None,
         "pickup": _pickup_data(getattr(loan_request, "pickup", None)),
         "can_approve": approve
-        and status in {"pending", "partially_approved"},
+        and status in {"pending", "partially_approved", "responsible_approval"},
         "can_handout": handout,
         "can_mark_ready": approve
         and status in {"approved", "partially_approved", "ready_for_pickup"},
@@ -542,7 +551,13 @@ def _filter_staff_list(queryset, params):
     return queryset
 
 
-def _allocation_data(line) -> list[dict]:
+def _allocation_data(
+    line,
+    *,
+    user_owner_ids: set[int] | None = None,
+    line_fully_allocated: bool = False,
+) -> list[dict]:
+    user_owner_ids = user_owner_ids or set()
     return [
         {
             "pk": allocation.pk,
@@ -556,6 +571,41 @@ def _allocation_data(line) -> list[dict]:
                 else ""
             ),
             "quantity": _num(allocation.quantity),
+            "stock_owner": (
+                str(allocation.stock_owner)
+                if allocation.stock_owner_id
+                else ""
+            ),
+            "stock_owner_name": (
+                allocation.stock_owner.name()
+                if allocation.stock_owner_id
+                else ""
+            ),
+            "stock_owner_type": (
+                allocation.stock_owner.owner_type.model
+                if allocation.stock_owner_id
+                and allocation.stock_owner.owner_type
+                else ""
+            ),
+            "stock_owner_required": stock_approval_required(allocation),
+            "stock_owner_approved": allocation.stock_owner_approved,
+            "stock_owner_pending": stock_approval_required(allocation)
+            and not allocation.stock_owner_approved,
+            "stock_owner_approved_by": (
+                str(allocation.stock_owner_approved_by)
+                if allocation.stock_owner_approved_by_id
+                else ""
+            ),
+            "stock_owner_approved_at": _iso(
+                allocation.stock_owner_approved_at
+            ),
+            "stock_owner_notes": allocation.stock_owner_notes,
+            "can_approve_stock_owner": bool(
+                stock_approval_required(allocation)
+                and not allocation.stock_owner_approved
+                and allocation.stock_owner_id in user_owner_ids
+                and line_fully_allocated
+            ),
         }
         for allocation in line.allocations.all()
     ]
@@ -602,6 +652,19 @@ def _request_data(request: LoanRequest, user) -> dict:
     )
     approve = can_approve(user)
     handout = can_handout(user)
+    responsible_owner_ids = responsible_owner_ids_for_user(user)
+    pending_parts, pending_stock = pending_owner_approvals(request)
+    part_required_ids = {
+        line.pk for line in lines if part_approval_required(line)
+    }
+    pending_part_ids = {line.pk for line in pending_parts}
+    pending_stock_ids = {allocation.pk for allocation in pending_stock}
+    stock_required = [
+        allocation
+        for line in lines
+        for allocation in line.allocations.all()
+        if stock_approval_required(allocation)
+    ]
     total_quantity = sum((line.quantity for line in lines), Decimal("0"))
     approved_quantity = sum(
         (line.approved_quantity for line in lines), Decimal("0")
@@ -650,6 +713,14 @@ def _request_data(request: LoanRequest, user) -> dict:
             >= line.approved_quantity
             for line in lines
         ),
+        "responsible_approval_required": bool(part_required_ids or stock_required),
+        "responsible_approval_complete": not (pending_parts or pending_stock),
+        "responsible_total_count": len(part_required_ids) + len(stock_required),
+        "responsible_pending_count": len(pending_parts) + len(pending_stock),
+        "part_approval_total_count": len(part_required_ids),
+        "part_approval_pending_count": len(pending_parts),
+        "stock_approval_total_count": len(stock_required),
+        "stock_approval_pending_count": len(pending_stock),
         "loan_pk": loan.pk if loan else None,
         "loan_reference": loan.reference if loan else "",
         "loan_status": loan.status if loan else "",
@@ -657,9 +728,11 @@ def _request_data(request: LoanRequest, user) -> dict:
         "loan_returned_at": _iso(loan.returned_at) if loan else None,
         "pickup": _pickup_data(getattr(request, "pickup", None)),
         "can_approve": approve
-        and request.status in {"pending", "partially_approved"},
+        and request.status
+        in {"pending", "partially_approved", "responsible_approval"},
         "can_handout": handout,
         "can_mark_ready": approve
+        and not (pending_parts or pending_stock)
         and request.status
         in {"approved", "partially_approved", "ready_for_pickup"},
         "can_cancel": request.status
@@ -667,10 +740,12 @@ def _request_data(request: LoanRequest, user) -> dict:
             "pending",
             "approved",
             "partially_approved",
+            "responsible_approval",
             "ready_for_pickup",
             "partially_fulfilled",
         },
         "can_checkout": handout
+        and not (pending_parts or pending_stock)
         and (
             request.status
             in {"approved", "partially_approved", "ready_for_pickup"}
@@ -693,7 +768,14 @@ def _request_data(request: LoanRequest, user) -> dict:
                 "quantity": _num(line.quantity),
                 "approved_quantity": _num(line.approved_quantity),
                 "notes": line.notes,
-                "allocations": _allocation_data(line),
+                "allocations": _allocation_data(
+                    line,
+                    user_owner_ids=responsible_owner_ids,
+                    line_fully_allocated=(
+                        allocated_by_line.get(line.pk, Decimal("0"))
+                        >= line.approved_quantity
+                    ),
+                ),
                 "allocated_quantity": _num(
                     allocated_by_line.get(line.pk, Decimal("0"))
                 ),
@@ -712,6 +794,39 @@ def _request_data(request: LoanRequest, user) -> dict:
                     availability.get(line.part_id, {}).get(
                         "available", Decimal("0")
                     )
+                ),
+                "responsible_owner": (
+                    str(line.responsible_owner)
+                    if line.responsible_owner_id
+                    else ""
+                ),
+                "responsible_owner_name": (
+                    line.responsible_owner.name()
+                    if line.responsible_owner_id
+                    else ""
+                ),
+                "responsible_owner_type": (
+                    line.responsible_owner.owner_type.model
+                    if line.responsible_owner_id
+                    and line.responsible_owner.owner_type
+                    else ""
+                ),
+                "responsible_required": line.pk in part_required_ids,
+                "responsible_approved": line.responsible_approved,
+                "responsible_pending": line.pk in pending_part_ids,
+                "responsible_approved_by": (
+                    str(line.responsible_approved_by)
+                    if line.responsible_approved_by_id
+                    else ""
+                ),
+                "responsible_approved_at": _iso(line.responsible_approved_at),
+                "responsible_notes": line.responsible_notes,
+                "can_approve_responsible": bool(
+                    line.pk in part_required_ids
+                    and line.pk in pending_part_ids
+                    and line.responsible_owner_id in responsible_owner_ids
+                    and allocated_by_line.get(line.pk, Decimal("0"))
+                    >= line.approved_quantity
                 ),
             }
             for line in lines
@@ -1205,6 +1320,31 @@ class RequestRejectView(RequestDecisionView):
     serializer_class = DecisionSerializer
 
 
+class RequestResponsibleApproveView(LoanAPIView):
+    """Approve request lines as the responsible part owner."""
+
+    def post(self, request, pk):
+        loan_request = get_object_or_404(visible_requests(request.user), pk=pk)
+        serializer = ResponsibleApprovalSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        try:
+            loan_request = approve_owner_approvals(
+                loan_request,
+                request.user,
+                line_ids=data.get("line_ids"),
+                allocation_ids=data.get("allocation_ids"),
+                notes=data.get("notes", ""),
+            )
+        except DjangoValidationError as exc:
+            raise ValidationError(_drf_error(exc)) from None
+        return Response(
+            _request_data(
+                request_with_lines(request.user, loan_request.pk), request.user
+            )
+        )
+
+
 class RequestCancelView(LoanAPIView):
     """Cancel a request."""
 
@@ -1534,6 +1674,9 @@ class StatsView(LoanAPIView):
 
         return Response({
             "pending_requests": visible_requests_qs.filter(status="pending").count(),
+            "responsible_approval_requests": visible_requests_qs.filter(
+                status="responsible_approval"
+            ).count(),
             "approved_requests": visible_requests_qs.filter(status="approved").count(),
             "partially_approved_requests": visible_requests_qs.filter(
                 status="partially_approved"

@@ -86,6 +86,7 @@ def auto_allocate_request(request: LoanRequest, actor) -> LoanRequest:
     _check_actor(actor)
     request = LoanRequest.objects.select_for_update().get(pk=request.pk)
     if request.status not in {
+        LoanRequestStatus.RESPONSIBLE_APPROVAL,
         LoanRequestStatus.APPROVED,
         LoanRequestStatus.PARTIALLY_APPROVED,
         LoanRequestStatus.READY_FOR_PICKUP,
@@ -129,6 +130,7 @@ def auto_allocate_request(request: LoanRequest, actor) -> LoanRequest:
                 line=line,
                 stock_item=stock_item,
                 quantity=take,
+                stock_owner=stock_item.owner,
                 created_by=actor,
             )
             used[stock_item.pk] = used_quantity + take
@@ -146,6 +148,22 @@ def auto_allocate_request(request: LoanRequest, actor) -> LoanRequest:
         notes="Automatic stock allocation",
     )
     _refresh_ready_status(request)
+    from .notifications import (
+        notify_request_awaiting_responsible,
+        notify_stock_owners_requested,
+    )
+    from .responsible import pending_stock_allocations, refresh_approval_status
+
+    previous_status = request.status
+    refresh_approval_status(request)
+    pending_stock = pending_stock_allocations(request)
+    if pending_stock:
+        notify_stock_owners_requested(request, pending_stock)
+    if (
+        request.status == LoanRequestStatus.RESPONSIBLE_APPROVAL
+        and previous_status != LoanRequestStatus.RESPONSIBLE_APPROVAL
+    ):
+        notify_request_awaiting_responsible(request)
     return request
 
 
@@ -162,6 +180,7 @@ def add_allocation(
     _check_actor(actor)
     request = LoanRequest.objects.select_for_update().get(pk=request.pk)
     if request.status not in {
+        LoanRequestStatus.RESPONSIBLE_APPROVAL,
         LoanRequestStatus.APPROVED,
         LoanRequestStatus.PARTIALLY_APPROVED,
         LoanRequestStatus.READY_FOR_PICKUP,
@@ -235,18 +254,68 @@ def add_allocation(
         )
 
     if existing:
+        changed = existing.quantity != quantity
         existing.quantity = quantity
         existing.created_by = actor
-        existing.save(update_fields=["quantity", "created_by", "updated"])
+        update_fields = ["quantity", "created_by", "updated"]
+        if changed:
+            existing.stock_owner = stock_item.owner
+            existing.stock_owner_approved_at = None
+            existing.stock_owner_approved_by = None
+            existing.stock_owner_notes = ""
+            update_fields.extend(
+                [
+                    "stock_owner",
+                    "stock_owner_approved_at",
+                    "stock_owner_approved_by",
+                    "stock_owner_notes",
+                ]
+            )
+        elif existing.stock_owner_id is None and stock_item.owner_id:
+            existing.stock_owner = stock_item.owner
+            update_fields.append("stock_owner")
+        existing.save(update_fields=update_fields)
+
+        from .notifications import (
+            notify_request_awaiting_responsible,
+            notify_stock_owners_requested,
+        )
+        from .responsible import refresh_approval_status
+
+        previous_status = request.status
+        refresh_approval_status(request)
+        if existing.stock_owner_pending:
+            notify_stock_owners_requested(request, [existing])
+        if (
+            request.status == LoanRequestStatus.RESPONSIBLE_APPROVAL
+            and previous_status != LoanRequestStatus.RESPONSIBLE_APPROVAL
+        ):
+            notify_request_awaiting_responsible(request)
         return existing
 
     allocation = LoanRequestAllocation.objects.create(
         line=line,
         stock_item=stock_item,
         quantity=quantity,
+        stock_owner=stock_item.owner,
         created_by=actor,
     )
     _validate_line_allocations(line)
+    from .notifications import (
+        notify_request_awaiting_responsible,
+        notify_stock_owners_requested,
+    )
+    from .responsible import refresh_approval_status
+
+    previous_status = request.status
+    refresh_approval_status(request)
+    if allocation.stock_owner_pending:
+        notify_stock_owners_requested(request, [allocation])
+    if (
+        request.status == LoanRequestStatus.RESPONSIBLE_APPROVAL
+        and previous_status != LoanRequestStatus.RESPONSIBLE_APPROVAL
+    ):
+        notify_request_awaiting_responsible(request)
     return allocation
 
 
@@ -257,6 +326,7 @@ def remove_allocation(request: LoanRequest, actor, allocation_id: int) -> None:
     request = LoanRequest.objects.select_for_update().get(pk=request.pk)
     if request.status not in {
         LoanRequestStatus.PENDING,
+        LoanRequestStatus.RESPONSIBLE_APPROVAL,
         LoanRequestStatus.APPROVED,
         LoanRequestStatus.PARTIALLY_APPROVED,
         LoanRequestStatus.READY_FOR_PICKUP,
@@ -270,6 +340,16 @@ def remove_allocation(request: LoanRequest, actor, allocation_id: int) -> None:
         raise ValidationError(_("The allocation does not exist"))
     allocation.delete()
     _refresh_ready_status(request)
+    from .notifications import notify_request_decided
+    from .responsible import refresh_approval_status
+
+    previous_status = request.status
+    refresh_approval_status(request)
+    if (
+        previous_status == LoanRequestStatus.RESPONSIBLE_APPROVAL
+        and request.status != LoanRequestStatus.RESPONSIBLE_APPROVAL
+    ):
+        notify_request_decided(request)
 
 
 @transaction.atomic
@@ -279,6 +359,7 @@ def clear_allocations(request: LoanRequest, actor) -> None:
     request = LoanRequest.objects.select_for_update().get(pk=request.pk)
     if request.status not in {
         LoanRequestStatus.PENDING,
+        LoanRequestStatus.RESPONSIBLE_APPROVAL,
         LoanRequestStatus.APPROVED,
         LoanRequestStatus.PARTIALLY_APPROVED,
         LoanRequestStatus.READY_FOR_PICKUP,
@@ -287,3 +368,13 @@ def clear_allocations(request: LoanRequest, actor) -> None:
         raise ValidationError(_("This request can no longer be allocated"))
     LoanRequestAllocation.objects.filter(line__request=request).delete()
     _refresh_ready_status(request)
+    from .notifications import notify_request_decided
+    from .responsible import refresh_approval_status
+
+    previous_status = request.status
+    refresh_approval_status(request)
+    if (
+        previous_status == LoanRequestStatus.RESPONSIBLE_APPROVAL
+        and request.status != LoanRequestStatus.RESPONSIBLE_APPROVAL
+    ):
+        notify_request_decided(request)

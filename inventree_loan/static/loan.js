@@ -100,6 +100,7 @@
     function statusBadge(status, label) {
         const map = {
             pending: ['loan-badge-pending', 'fa-clock'],
+            responsible_approval: ['loan-badge-warning', 'fa-user-check'],
             approved: ['loan-badge-approved', 'fa-circle-check'],
             partially_approved: ['loan-badge-warning', 'fa-circle-half-stroke'],
             ready_for_pickup: ['loan-badge-info', 'fa-circle-check'],

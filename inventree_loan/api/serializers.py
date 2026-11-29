@@ -296,3 +296,15 @@ class AvailabilitySerializer(serializers.Serializer):
     excluded = serializers.ListField(
         child=serializers.IntegerField(), required=False, default=list
     )
+
+
+class ResponsibleApprovalSerializer(serializers.Serializer):
+    """Lines or stock allocations approved by their owner."""
+
+    line_ids = serializers.ListField(
+        child=serializers.IntegerField(), required=False
+    )
+    allocation_ids = serializers.ListField(
+        child=serializers.IntegerField(), required=False
+    )
+    notes = serializers.CharField(required=False, allow_blank=True, default="")

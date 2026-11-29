@@ -220,6 +220,24 @@ def checkout_request(
     if Loan.objects.filter(request=request).exists():
         raise ValidationError(_("This request has already been issued"))
 
+    from .responsible import (
+        pending_owner_approvals,
+        refresh_approval_status,
+        release_disabled_responsible_approval,
+    )
+
+    release_disabled_responsible_approval(request)
+    refresh_approval_status(request)
+
+    pending_parts, pending_stock = pending_owner_approvals(request)
+    if pending_parts or pending_stock:
+        pending = [line.part.name for line in pending_parts]
+        pending.extend(str(allocation.stock_item) for allocation in pending_stock)
+        raise ValidationError(
+            _("Owner approval is still required for: %(items)s")
+            % {"items": ", ".join(pending)}
+        )
+
     require_approval = bool(get_setting("REQUIRE_APPROVAL", True))
     if request.status == LoanRequestStatus.PENDING:
         if require_approval and not allow_pending:

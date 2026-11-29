@@ -14,6 +14,7 @@ const { useCallback, useEffect, useMemo, useRef, useState } = React;
 
 const STATUS_COLORS = {
     pending: 'yellow',
+    responsible_approval: 'orange',
     approved: 'blue',
     partially_approved: 'orange',
     ready_for_pickup: 'teal',
@@ -268,6 +269,7 @@ function StatCard({ label, value, color }) {
 
 const REQUEST_STATUS_OPTIONS = [
     { value: 'pending', label: 'Pending' },
+    { value: 'responsible_approval', label: 'Awaiting owner approval' },
     { value: 'approved', label: 'Approved' },
     { value: 'partially_approved', label: 'Partially approved' },
     { value: 'ready_for_pickup', label: 'Ready for pickup' },
@@ -562,7 +564,7 @@ function RequestDetailModal({ context, requestId, onClose, onAction, handoutMode
                                   .filter(
                                       (line) =>
                                           line.approved_quantity > 0 ||
-                                          !['approved', 'partially_approved', 'ready_for_pickup'].includes(
+                                          !['responsible_approval', 'approved', 'partially_approved', 'ready_for_pickup'].includes(
                                               detail.status
                                           )
                                   )
@@ -696,6 +698,8 @@ function RequestDetailPage({ context, requestId }) {
     const [approvalNotes, setApprovalNotes] = useState('');
     const [approvalError, setApprovalError] = useState('');
     const [approvalBusy, setApprovalBusy] = useState(false);
+    const [responsibleError, setResponsibleError] = useState('');
+    const [responsibleBusy, setResponsibleBusy] = useState('');
     const approvalRequested = useRef(
         new URLSearchParams(window.location.search).get('approve') === '1'
     );
@@ -761,6 +765,25 @@ function RequestDetailPage({ context, requestId }) {
             })
             .catch((err) => setApprovalError(errorText(err)))
             .finally(() => setApprovalBusy(false));
+    };
+
+    const approveResponsible = ({ lineIds = [], allocationIds = [] } = {}) => {
+        const lines = lineIds.filter(Boolean);
+        const allocations = allocationIds.filter(Boolean);
+        if (!lines.length && !allocations.length) return;
+        const busyKey = [
+            ...lines.map((id) => `line-${id}`),
+            ...allocations.map((id) => `stock-${id}`)
+        ].join(',');
+        const payload = {};
+        if (lines.length) payload.line_ids = lines;
+        if (allocations.length) payload.allocation_ids = allocations;
+        setResponsibleBusy(busyKey);
+        setResponsibleError('');
+        api.post(`/plugin/loan/api/requests/${requestId}/responsible-approve/`, payload)
+            .then((response) => setDetail(response.data))
+            .catch((err) => setResponsibleError(errorText(err)))
+            .finally(() => setResponsibleBusy(''));
     };
 
     const allocate = (payload) => {
@@ -929,7 +952,7 @@ function RequestDetailPage({ context, requestId }) {
         : null;
     const canAllocate = Boolean(
         (detail?.can_approve || detail?.can_handout) &&
-            ['approved', 'partially_approved', 'ready_for_pickup'].includes(
+            ['responsible_approval', 'approved', 'partially_approved', 'ready_for_pickup'].includes(
                 detail?.status
             )
     );
@@ -984,7 +1007,7 @@ function RequestDetailPage({ context, requestId }) {
                                   color: 'green',
                                   onClick: () => openApprovalFor(detail)
                               },
-                              detail.status === 'partially_approved'
+                              ['partially_approved', 'responsible_approval'].includes(detail.status)
                                   ? 'Review approval'
                                   : 'Approve'
                           )
@@ -1257,6 +1280,184 @@ function RequestDetailPage({ context, requestId }) {
                 )
             )
         ),
+        detail.responsible_approval_required
+            ? h(
+                  M.Paper,
+                  { withBorder: true, p: 'md' },
+                  h(
+                      M.Group,
+                      { justify: 'space-between', align: 'flex-start', wrap: 'wrap' },
+                      h(
+                          M.Stack,
+                          { gap: 2 },
+                          h(M.Title, { order: 4 }, 'Owner approval'),
+                          h(
+                              M.Text,
+                              { size: 'sm', c: 'dimmed' },
+                              `${detail.responsible_total_count - detail.responsible_pending_count} of ${detail.responsible_total_count} items approved`
+                          )
+                      ),
+                      detail.lines.some(
+                          (line) =>
+                              line.can_approve_responsible ||
+                              (line.allocations || []).some(
+                                  (allocation) =>
+                                      allocation.can_approve_stock_owner
+                              )
+                      )
+                          ? h(
+                                M.Button,
+                                {
+                                    size: 'xs',
+                                    loading: Boolean(responsibleBusy),
+                                    onClick: () =>
+                                        approveResponsible({
+                                            lineIds: detail.lines
+                                                .filter((line) => line.can_approve_responsible)
+                                                .map((line) => line.pk),
+                                            allocationIds: detail.lines.flatMap((line) =>
+                                                (line.allocations || [])
+                                                    .filter(
+                                                        (allocation) =>
+                                                            allocation.can_approve_stock_owner
+                                                    )
+                                                    .map((allocation) => allocation.pk)
+                                            )
+                                        })
+                                },
+                                'Approve my items'
+                            )
+                          : null
+                  ),
+                  h(ErrorAlert, { error: responsibleError }),
+                  h(
+                      M.Stack,
+                      { gap: 'xs', mt: 'sm' },
+                      ...detail.lines.flatMap((line) => {
+                          const rows = [];
+                          if (line.responsible_required) {
+                              rows.push(
+                                  h(
+                                      M.Group,
+                                      {
+                                          key: `line-${line.pk}`,
+                                          justify: 'space-between',
+                                          align: 'center',
+                                          wrap: 'nowrap'
+                                      },
+                                      h(
+                                          M.Stack,
+                                          { gap: 0 },
+                                          h(
+                                              M.Text,
+                                              { fw: 600 },
+                                              `${line.part_name} × ${line.approved_quantity}`
+                                          ),
+                                          h(
+                                              M.Text,
+                                              { size: 'xs', c: 'dimmed' },
+                                              `Part owner: ${line.responsible_owner_name || line.responsible_owner}`
+                                          )
+                                      ),
+                                      line.responsible_approved
+                                          ? h(
+                                                M.Badge,
+                                                { color: 'green', variant: 'light' },
+                                                line.responsible_approved_by
+                                                    ? `Approved by ${line.responsible_approved_by}`
+                                                    : 'Approved'
+                                            )
+                                          : line.can_approve_responsible
+                                            ? h(
+                                                  M.Button,
+                                                  {
+                                                      size: 'compact-xs',
+                                                      loading: responsibleBusy.includes(
+                                                          `line-${line.pk}`
+                                                      ),
+                                                      onClick: () =>
+                                                          approveResponsible({
+                                                              lineIds: [line.pk]
+                                                          })
+                                                  },
+                                                  'Approve'
+                                              )
+                                            : h(
+                                                  M.Badge,
+                                                  { color: 'yellow', variant: 'light' },
+                                                  line.is_fully_allocated
+                                                      ? 'Waiting for owner'
+                                                      : 'Waiting for allocation'
+                                              )
+                                  )
+                              );
+                          }
+                          (line.allocations || [])
+                              .filter((allocation) => allocation.stock_owner_required)
+                              .forEach((allocation) => {
+                                  rows.push(
+                                      h(
+                                          M.Group,
+                                          {
+                                              key: `stock-${allocation.pk}`,
+                                              justify: 'space-between',
+                                              align: 'center',
+                                              wrap: 'nowrap'
+                                          },
+                                          h(
+                                              M.Stack,
+                                              { gap: 0 },
+                                              h(
+                                                  M.Text,
+                                                  { fw: 600 },
+                                                  `${line.part_name} · ${allocation.stock_item_label} × ${allocation.quantity}`
+                                              ),
+                                              h(
+                                                  M.Text,
+                                                  { size: 'xs', c: 'dimmed' },
+                                                  `Stock owner: ${allocation.stock_owner_name || allocation.stock_owner}`
+                                              )
+                                          ),
+                                          allocation.stock_owner_approved
+                                              ? h(
+                                                    M.Badge,
+                                                    { color: 'green', variant: 'light' },
+                                                    allocation.stock_owner_approved_by
+                                                        ? `Approved by ${allocation.stock_owner_approved_by}`
+                                                        : 'Approved'
+                                                )
+                                              : allocation.can_approve_stock_owner
+                                                ? h(
+                                                      M.Button,
+                                                      {
+                                                          size: 'compact-xs',
+                                                          loading: responsibleBusy.includes(
+                                                              `stock-${allocation.pk}`
+                                                          ),
+                                                          onClick: () =>
+                                                              approveResponsible({
+                                                                  allocationIds: [
+                                                                      allocation.pk
+                                                                  ]
+                                                              })
+                                                      },
+                                                      'Approve'
+                                                  )
+                                                : h(
+                                                      M.Badge,
+                                                      { color: 'yellow', variant: 'light' },
+                                                      line.is_fully_allocated
+                                                          ? 'Waiting for owner'
+                                                          : 'Waiting for allocation'
+                                                  )
+                                      )
+                                  );
+                              });
+                          return rows;
+                      })
+                  )
+              )
+            : null,
         h(
             M.Paper,
             { withBorder: true, p: 'md' },
@@ -1868,7 +2069,7 @@ function RequestsPanel({ context, onDataChanged, refreshToken = 0 }) {
                                                                   `/plugin/loan/requests/${request.pk}?approve=1`
                                                               )
                                                       },
-                                                      request.status === 'partially_approved'
+                                                      ['partially_approved', 'responsible_approval'].includes(request.status)
                                                           ? 'Review approval'
                                                           : 'Approve'
                                                   )
@@ -4471,11 +4672,16 @@ function AdminConsole({ context }) {
         access
             ? h(
                   M.SimpleGrid,
-                  { cols: { base: 2, sm: 6 }, spacing: 'sm' },
+                  { cols: { base: 2, sm: 7 }, spacing: 'sm' },
                   h(StatCard, {
                       label: 'Pending requests',
                       value: access.pending_requests,
                       color: 'yellow.7'
+                  }),
+                  h(StatCard, {
+                      label: 'Responsible approval',
+                      value: access.responsible_approval_requests,
+                      color: 'orange.6'
                   }),
                   h(StatCard, {
                       label: 'Approved',
