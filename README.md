@@ -17,6 +17,10 @@ a role-aware interface for requesters and loan desk staff.
 - Approvers can approve individual lines and quantities, leave lines unapproved,
   and approve more later until the request is fully approved. Allocation is
   limited to approved quantities.
+- Optional part responsible-owner and allocated stock-owner approvals can run
+  after the loan approver, with a configurable precedence policy.
+- External maintenance dispatches support an InvenTree supplier, a separate
+  maintenance location/status and an optional Facilities approval gate.
 - Approved requests can be packed into a **pickup box or bag** with its own
   reference and QR code, then moved to **Ready for pickup**. The box label is
   printable and shows the box reference, request reference, requester, contents
