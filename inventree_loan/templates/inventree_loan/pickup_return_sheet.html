@@ -30,7 +30,7 @@
 
     <section class="loan-return-sheet-meta">
         <div><span>{% trans "Request" %}</span><strong>{{ request_obj.reference }}</strong></div>
-        <div><span>{% trans "Requester" %}</span><strong>{{ request_obj.requester_display }}</strong></div>
+        <div><span>{% trans "Requester" %}</span><strong>{{ request_obj.recipient_display }}</strong></div>
         <div><span>{% trans "Pickup date" %}</span><strong>{{ request_obj.needed_by|date:"M j, Y"|default:"—" }}</strong></div>
         <div><span>{% trans "Status" %}</span><strong>{{ pickup.get_status_display }}</strong></div>
     </section>

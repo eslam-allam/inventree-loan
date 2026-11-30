@@ -61,6 +61,12 @@ def mark_ready_for_pickup(
             _("Owner approval is still required for: %(items)s")
             % {"items": ", ".join(pending)}
         )
+    from .maintenance import facilities_approval_pending
+
+    if facilities_approval_pending(request):
+        raise ValidationError(
+            _("Facilities approval is required before this dispatch can be prepared")
+        )
     if request.status not in {
         LoanRequestStatus.APPROVED,
         LoanRequestStatus.PARTIALLY_APPROVED,

@@ -15,7 +15,7 @@ def visible_requests(user) -> QuerySet[LoanRequest]:
     they need, while detail views add the related rows explicitly.
     """
     queryset = LoanRequest.objects.select_related(
-        "requester", "decided_by", "loan", "pickup"
+        "requester", "decided_by", "loan", "pickup", "supplier"
     )
     if can_view_all(user):
         return queryset
@@ -28,14 +28,15 @@ def visible_requests(user) -> QuerySet[LoanRequest]:
 
     owner_ids = responsible_owner_ids_for_user(user)
     condition = Q(requester=user)
+    approval_statuses = [
+        LoanRequestStatus.RESPONSIBLE_APPROVAL,
+        LoanRequestStatus.FACILITIES_APPROVAL,
+        LoanRequestStatus.APPROVED,
+        LoanRequestStatus.PARTIALLY_APPROVED,
+        LoanRequestStatus.READY_FOR_PICKUP,
+        LoanRequestStatus.PARTIALLY_FULFILLED,
+    ]
     if owner_ids:
-        approval_statuses = [
-            LoanRequestStatus.RESPONSIBLE_APPROVAL,
-            LoanRequestStatus.APPROVED,
-            LoanRequestStatus.PARTIALLY_APPROVED,
-            LoanRequestStatus.READY_FOR_PICKUP,
-            LoanRequestStatus.PARTIALLY_FULFILLED,
-        ]
         if require_responsible_approval():
             condition |= Q(
                 lines__responsible_owner_id__in=owner_ids,
@@ -49,13 +50,26 @@ def visible_requests(user) -> QuerySet[LoanRequest]:
                 lines__approved_quantity__gt=0,
                 status__in=approval_statuses,
             )
+    from .config import require_facilities_approval
+    from .services.maintenance import user_can_approve_facilities
+
+    if require_facilities_approval() and user_can_approve_facilities(user):
+        condition |= Q(
+            is_external_maintenance=True,
+            status__in=approval_statuses,
+        )
     return queryset.filter(condition).distinct()
 
 
 def visible_loans(user) -> QuerySet[Loan]:
     """Return only loans the user is allowed to see."""
     queryset = Loan.objects.select_related(
-        "borrower", "issued_by", "request", "request__requester", "checkout_location"
+        "borrower",
+        "issued_by",
+        "request",
+        "request__requester",
+        "request__supplier",
+        "checkout_location",
     )
     if can_view_all(user):
         return queryset

@@ -298,6 +298,24 @@ class AvailabilitySerializer(serializers.Serializer):
     )
 
 
+class MaintenanceSerializer(serializers.Serializer):
+    """External maintenance details for a request."""
+
+    is_external_maintenance = serializers.BooleanField(default=False)
+    supplier_id = serializers.IntegerField(
+        required=False, allow_null=True
+    )
+    maintenance_reference = serializers.CharField(
+        required=False, allow_blank=True, default=""
+    )
+
+
+class FacilitiesApprovalSerializer(serializers.Serializer):
+    """Facilities decision for a maintenance dispatch."""
+
+    notes = serializers.CharField(required=False, allow_blank=True, default="")
+
+
 class ResponsibleApprovalSerializer(serializers.Serializer):
     """Lines or stock allocations approved by their owner."""
 

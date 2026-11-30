@@ -20,6 +20,7 @@ class LoanRequestStatus(models.TextChoices):
 
     PENDING = "pending", _("Pending approval")
     RESPONSIBLE_APPROVAL = "responsible_approval", _("Awaiting owner approval")
+    FACILITIES_APPROVAL = "facilities_approval", _("Awaiting facilities approval")
     APPROVED = "approved", _("Approved")
     PARTIALLY_APPROVED = "partially_approved", _("Partially approved")
     READY_FOR_PICKUP = "ready_for_pickup", _("Ready for pickup")
@@ -81,6 +82,8 @@ class LoanEventType(models.TextChoices):
     APPROVED = "approved", _("Request approved")
     RESPONSIBLE_APPROVED = "responsible_approved", _("Responsible approval")
     STOCK_OWNER_APPROVED = "stock_owner_approved", _("Stock owner approval")
+    FACILITIES_APPROVED = "facilities_approved", _("Facilities approval")
+    MAINTENANCE_UPDATED = "maintenance_updated", _("Maintenance dispatch updated")
     READY_FOR_PICKUP = "ready_for_pickup", _("Ready for pickup")
     PICKUP_COLLECTED = "pickup_collected", _("Pickup collected")
     REJECTED = "rejected", _("Request rejected")
@@ -182,6 +185,37 @@ class LoanRequest(LoanBaseModel):
     custom_fields = models.JSONField(
         default=dict, blank=True, verbose_name=_("Custom form fields")
     )
+    is_external_maintenance = models.BooleanField(
+        default=False,
+        db_index=True,
+        verbose_name=_("External maintenance"),
+    )
+    supplier = models.ForeignKey(
+        "company.Company",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="+",
+        limit_choices_to={"is_supplier": True},
+        verbose_name=_("Maintenance supplier"),
+    )
+    maintenance_reference = models.CharField(
+        max_length=100, blank=True, verbose_name=_("Maintenance reference")
+    )
+    facilities_approved_at = models.DateTimeField(
+        null=True, blank=True, verbose_name=_("Facilities approved at")
+    )
+    facilities_approved_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="loan_requests_facilities_approved",
+        verbose_name=_("Facilities approved by"),
+    )
+    facilities_notes = models.TextField(
+        blank=True, verbose_name=_("Facilities approval notes")
+    )
 
     class Meta:
         ordering = ["-created"]
@@ -211,6 +245,7 @@ class LoanRequest(LoanBaseModel):
         return self.status in {
             LoanRequestStatus.PENDING,
             LoanRequestStatus.RESPONSIBLE_APPROVAL,
+            LoanRequestStatus.FACILITIES_APPROVAL,
             LoanRequestStatus.APPROVED,
             LoanRequestStatus.PARTIALLY_APPROVED,
             LoanRequestStatus.READY_FOR_PICKUP,
@@ -266,6 +301,27 @@ class LoanRequest(LoanBaseModel):
     def requester_phone_display(self) -> str:
         """Phone number stored in the migrated custom field."""
         return str((self.custom_fields or {}).get("phone", "") or "")
+
+    @property
+    def recipient_display(self) -> str:
+        """Name shown as the loan recipient."""
+        if self.is_external_maintenance and self.supplier_id:
+            return self.supplier.name
+        return self.requester_display
+
+    @property
+    def recipient_email_display(self) -> str:
+        """Email shown as the loan recipient."""
+        if self.is_external_maintenance and self.supplier_id:
+            return self.supplier.email or ""
+        return self.requester_email_display
+
+    @property
+    def recipient_phone_display(self) -> str:
+        """Phone shown as the loan recipient."""
+        if self.is_external_maintenance and self.supplier_id:
+            return self.supplier.phone or ""
+        return self.requester_phone_display
 
     @classmethod
     def check_user_permission(cls, user, permission: str) -> bool:

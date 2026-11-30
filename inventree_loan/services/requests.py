@@ -823,11 +823,12 @@ def approve_request(
     if request.status not in {
         LoanRequestStatus.PENDING,
         LoanRequestStatus.RESPONSIBLE_APPROVAL,
+        LoanRequestStatus.FACILITIES_APPROVAL,
         LoanRequestStatus.PARTIALLY_APPROVED,
     }:
         raise ValidationError(
             _(
-                "Only pending, responsible-approval or partially approved requests can be approved"
+                "Only pending, responsible-approval, facilities-approval or partially approved requests can be approved"
             )
         )
 
@@ -918,6 +919,11 @@ def approve_request(
             )
             changed_lines.append(line)
 
+    if changed_lines:
+        from .maintenance import reset_facilities_approval
+
+        reset_facilities_approval(request)
+
     lines = list(request.lines.select_related("part"))
     if not any(line.approved_quantity > 0 for line in lines):
         raise ValidationError(
@@ -927,11 +933,17 @@ def approve_request(
     fully_approved = all(
         line.approved_quantity >= line.quantity for line in lines
     )
+    from .maintenance import facilities_approval_pending
     from .responsible import has_pending_owner_approvals
 
     awaiting_responsible = has_pending_owner_approvals(request)
+    awaiting_facilities = (
+        not awaiting_responsible and facilities_approval_pending(request)
+    )
     if awaiting_responsible:
         request.status = LoanRequestStatus.RESPONSIBLE_APPROVAL
+    elif awaiting_facilities:
+        request.status = LoanRequestStatus.FACILITIES_APPROVAL
     else:
         request.status = (
             LoanRequestStatus.APPROVED
@@ -972,6 +984,14 @@ def approve_request(
         if changed_lines:
             notify_responsible_requested(request, changed_lines)
             notify_request_awaiting_responsible(request)
+    elif awaiting_facilities:
+        from .notifications import (
+            notify_facilities_requested,
+            notify_request_awaiting_facilities,
+        )
+
+        notify_facilities_requested(request)
+        notify_request_awaiting_facilities(request)
     else:
         notify_request_decided(request)
     return request
@@ -989,11 +1009,12 @@ def reject_request(request: LoanRequest, actor, notes: str = "") -> LoanRequest:
     if request.status not in {
         LoanRequestStatus.PENDING,
         LoanRequestStatus.RESPONSIBLE_APPROVAL,
+        LoanRequestStatus.FACILITIES_APPROVAL,
         LoanRequestStatus.PARTIALLY_APPROVED,
     }:
         raise ValidationError(
             _(
-                "Only pending, responsible-approval or partially approved requests can be rejected"
+                "Only pending, responsible-approval, facilities-approval or partially approved requests can be rejected"
             )
         )
 

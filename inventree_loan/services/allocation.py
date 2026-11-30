@@ -29,6 +29,20 @@ def _check_actor(actor):
         raise PermissionDenied("You do not have permission to allocate loan stock")
 
 
+def _notify_facilities_transition(request, previous_status):
+    if (
+        request.status == LoanRequestStatus.FACILITIES_APPROVAL
+        and previous_status != LoanRequestStatus.FACILITIES_APPROVAL
+    ):
+        from .notifications import (
+            notify_facilities_requested,
+            notify_request_awaiting_facilities,
+        )
+
+        notify_facilities_requested(request)
+        notify_request_awaiting_facilities(request)
+
+
 def _line_allocated_quantity(line) -> Decimal:
     return (
         line.allocations.aggregate(total=Sum("quantity"))["total"] or Decimal(0)
@@ -87,6 +101,7 @@ def auto_allocate_request(request: LoanRequest, actor) -> LoanRequest:
     request = LoanRequest.objects.select_for_update().get(pk=request.pk)
     if request.status not in {
         LoanRequestStatus.RESPONSIBLE_APPROVAL,
+        LoanRequestStatus.FACILITIES_APPROVAL,
         LoanRequestStatus.APPROVED,
         LoanRequestStatus.PARTIALLY_APPROVED,
         LoanRequestStatus.READY_FOR_PICKUP,
@@ -154,6 +169,9 @@ def auto_allocate_request(request: LoanRequest, actor) -> LoanRequest:
     )
     from .responsible import pending_stock_allocations, refresh_approval_status
 
+    from .maintenance import reset_facilities_approval
+
+    reset_facilities_approval(request)
     previous_status = request.status
     refresh_approval_status(request)
     pending_stock = pending_stock_allocations(request)
@@ -164,6 +182,7 @@ def auto_allocate_request(request: LoanRequest, actor) -> LoanRequest:
         and previous_status != LoanRequestStatus.RESPONSIBLE_APPROVAL
     ):
         notify_request_awaiting_responsible(request)
+    _notify_facilities_transition(request, previous_status)
     return request
 
 
@@ -181,6 +200,7 @@ def add_allocation(
     request = LoanRequest.objects.select_for_update().get(pk=request.pk)
     if request.status not in {
         LoanRequestStatus.RESPONSIBLE_APPROVAL,
+        LoanRequestStatus.FACILITIES_APPROVAL,
         LoanRequestStatus.APPROVED,
         LoanRequestStatus.PARTIALLY_APPROVED,
         LoanRequestStatus.READY_FOR_PICKUP,
@@ -282,6 +302,10 @@ def add_allocation(
         )
         from .responsible import refresh_approval_status
 
+        if changed:
+            from .maintenance import reset_facilities_approval
+
+            reset_facilities_approval(request)
         previous_status = request.status
         refresh_approval_status(request)
         if existing.stock_owner_pending:
@@ -291,6 +315,7 @@ def add_allocation(
             and previous_status != LoanRequestStatus.RESPONSIBLE_APPROVAL
         ):
             notify_request_awaiting_responsible(request)
+        _notify_facilities_transition(request, previous_status)
         return existing
 
     allocation = LoanRequestAllocation.objects.create(
@@ -307,6 +332,9 @@ def add_allocation(
     )
     from .responsible import refresh_approval_status
 
+    from .maintenance import reset_facilities_approval
+
+    reset_facilities_approval(request)
     previous_status = request.status
     refresh_approval_status(request)
     if allocation.stock_owner_pending:
@@ -316,6 +344,7 @@ def add_allocation(
         and previous_status != LoanRequestStatus.RESPONSIBLE_APPROVAL
     ):
         notify_request_awaiting_responsible(request)
+    _notify_facilities_transition(request, previous_status)
     return allocation
 
 
@@ -327,6 +356,7 @@ def remove_allocation(request: LoanRequest, actor, allocation_id: int) -> None:
     if request.status not in {
         LoanRequestStatus.PENDING,
         LoanRequestStatus.RESPONSIBLE_APPROVAL,
+        LoanRequestStatus.FACILITIES_APPROVAL,
         LoanRequestStatus.APPROVED,
         LoanRequestStatus.PARTIALLY_APPROVED,
         LoanRequestStatus.READY_FOR_PICKUP,
@@ -340,9 +370,11 @@ def remove_allocation(request: LoanRequest, actor, allocation_id: int) -> None:
         raise ValidationError(_("The allocation does not exist"))
     allocation.delete()
     _refresh_ready_status(request)
+    from .maintenance import reset_facilities_approval
     from .notifications import notify_request_decided
     from .responsible import refresh_approval_status
 
+    reset_facilities_approval(request)
     previous_status = request.status
     refresh_approval_status(request)
     if (
@@ -350,6 +382,7 @@ def remove_allocation(request: LoanRequest, actor, allocation_id: int) -> None:
         and request.status != LoanRequestStatus.RESPONSIBLE_APPROVAL
     ):
         notify_request_decided(request)
+    _notify_facilities_transition(request, previous_status)
 
 
 @transaction.atomic
@@ -360,6 +393,7 @@ def clear_allocations(request: LoanRequest, actor) -> None:
     if request.status not in {
         LoanRequestStatus.PENDING,
         LoanRequestStatus.RESPONSIBLE_APPROVAL,
+        LoanRequestStatus.FACILITIES_APPROVAL,
         LoanRequestStatus.APPROVED,
         LoanRequestStatus.PARTIALLY_APPROVED,
         LoanRequestStatus.READY_FOR_PICKUP,
@@ -368,9 +402,11 @@ def clear_allocations(request: LoanRequest, actor) -> None:
         raise ValidationError(_("This request can no longer be allocated"))
     LoanRequestAllocation.objects.filter(line__request=request).delete()
     _refresh_ready_status(request)
+    from .maintenance import reset_facilities_approval
     from .notifications import notify_request_decided
     from .responsible import refresh_approval_status
 
+    reset_facilities_approval(request)
     previous_status = request.status
     refresh_approval_status(request)
     if (
@@ -378,3 +414,4 @@ def clear_allocations(request: LoanRequest, actor) -> None:
         and request.status != LoanRequestStatus.RESPONSIBLE_APPROVAL
     ):
         notify_request_decided(request)
+    _notify_facilities_transition(request, previous_status)

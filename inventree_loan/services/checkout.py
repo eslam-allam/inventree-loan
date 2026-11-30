@@ -237,6 +237,12 @@ def checkout_request(
             _("Owner approval is still required for: %(items)s")
             % {"items": ", ".join(pending)}
         )
+    from .maintenance import facilities_approval_pending
+
+    if facilities_approval_pending(request):
+        raise ValidationError(
+            _("Facilities approval is required before this dispatch can be handed out")
+        )
 
     require_approval = bool(get_setting("REQUIRE_APPROVAL", True))
     if request.status == LoanRequestStatus.PENDING:
@@ -263,29 +269,49 @@ def checkout_request(
     if request.requester_id:
         _check_active_loan_limit(request.requester)
 
+    is_maintenance = request.is_external_maintenance
     signature = clean_signature(
         signature,
-        required=bool(get_setting("REQUIRE_SIGNATURE_ON_HANDOUT", True)),
+        required=is_maintenance
+        or bool(get_setting("REQUIRE_SIGNATURE_ON_HANDOUT", True)),
         field="signature",
     )
 
-    loan_location = get_loan_location()
-    if loan_location is None:
-        raise ValidationError(
-            _("The On Loan stock location is not configured. Open the loan setup page.")
-        )
+    if is_maintenance:
+        from .setup import get_maintenance_location, get_maintenance_status_key
+
+        loan_location = get_maintenance_location()
+        if loan_location is None:
+            raise ValidationError(
+                _(
+                    "The maintenance location is not configured. Open the loan setup page."
+                )
+            )
+        status_key = get_maintenance_status_key()
+        location_label = _("maintenance")
+    else:
+        loan_location = get_loan_location()
+        if loan_location is None:
+            raise ValidationError(
+                _(
+                    "The On Loan stock location is not configured. Open the loan setup page."
+                )
+            )
+        status_key = get_on_loan_status_key()
+        location_label = _("On Loan")
+
     if getattr(loan_location, "structural", False):
         raise ValidationError(
-            _("The On Loan location must not be marked as structural.")
+            _("%(label)s location must not be marked as structural.")
+            % {"label": location_label}
         )
-    status_key = get_on_loan_status_key()
 
     loan = Loan.objects.create(
         request=request,
         borrower=request.requester,
-        borrower_name=request.requester_display,
-        borrower_email=request.requester_email_display,
-        borrower_phone=request.requester_phone_display,
+        borrower_name=request.recipient_display,
+        borrower_email=request.recipient_email_display,
+        borrower_phone=request.recipient_phone_display,
         issued_by=actor,
         due_at=_resolve_due_at(due_at, default_date=request.return_by),
         notes=(notes or "").strip() or request.notes,

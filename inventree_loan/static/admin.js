@@ -15,6 +15,7 @@ const { useCallback, useEffect, useMemo, useRef, useState } = React;
 const STATUS_COLORS = {
     pending: 'yellow',
     responsible_approval: 'orange',
+    facilities_approval: 'grape',
     approved: 'blue',
     partially_approved: 'orange',
     ready_for_pickup: 'teal',
@@ -270,6 +271,7 @@ function StatCard({ label, value, color }) {
 const REQUEST_STATUS_OPTIONS = [
     { value: 'pending', label: 'Pending' },
     { value: 'responsible_approval', label: 'Awaiting owner approval' },
+    { value: 'facilities_approval', label: 'Awaiting facilities approval' },
     { value: 'approved', label: 'Approved' },
     { value: 'partially_approved', label: 'Partially approved' },
     { value: 'ready_for_pickup', label: 'Ready for pickup' },
@@ -480,7 +482,7 @@ function RequestDetailModal({ context, requestId, onClose, onAction, handoutMode
 
     const confirmHandout = () => {
         if (!signature) {
-            setSignatureError('The borrower must sign before the items are handed out.');
+            setSignatureError(detail?.is_external_maintenance ? 'The supplier representative must sign before the items are handed out.' : 'The borrower must sign before the items are handed out.');
             return;
         }
         setSaving(true);
@@ -564,7 +566,7 @@ function RequestDetailModal({ context, requestId, onClose, onAction, handoutMode
                                   .filter(
                                       (line) =>
                                           line.approved_quantity > 0 ||
-                                          !['responsible_approval', 'approved', 'partially_approved', 'ready_for_pickup'].includes(
+                                          !['responsible_approval', 'facilities_approval', 'approved', 'partially_approved', 'ready_for_pickup'].includes(
                                               detail.status
                                           )
                                   )
@@ -700,6 +702,17 @@ function RequestDetailPage({ context, requestId }) {
     const [approvalBusy, setApprovalBusy] = useState(false);
     const [responsibleError, setResponsibleError] = useState('');
     const [responsibleBusy, setResponsibleBusy] = useState('');
+    const [maintenanceOpen, setMaintenanceOpen] = useState(false);
+    const [maintenanceForm, setMaintenanceForm] = useState({
+        enabled: false,
+        supplier_id: null,
+        reference: ''
+    });
+    const [suppliers, setSuppliers] = useState([]);
+    const [maintenanceError, setMaintenanceError] = useState('');
+    const [maintenanceBusy, setMaintenanceBusy] = useState(false);
+    const [facilitiesError, setFacilitiesError] = useState('');
+    const [facilitiesBusy, setFacilitiesBusy] = useState(false);
     const approvalRequested = useRef(
         new URLSearchParams(window.location.search).get('approve') === '1'
     );
@@ -784,6 +797,56 @@ function RequestDetailPage({ context, requestId }) {
             .then((response) => setDetail(response.data))
             .catch((err) => setResponsibleError(errorText(err)))
             .finally(() => setResponsibleBusy(''));
+    };
+
+    const openMaintenance = () => {
+        setMaintenanceForm({
+            enabled: Boolean(detail?.is_external_maintenance),
+            supplier_id: detail?.supplier ? String(detail.supplier) : null,
+            reference: detail?.maintenance_reference || ''
+        });
+        setMaintenanceError('');
+        setMaintenanceOpen(true);
+        api.get('/plugin/loan/api/suppliers/')
+            .then((response) => {
+                const rows = response.data?.results || response.data || [];
+                setSuppliers(
+                    rows.map((company) => ({
+                        value: String(company.pk),
+                        label: company.name
+                    }))
+                );
+            })
+            .catch((err) => setMaintenanceError(errorText(err)));
+    };
+
+    const submitMaintenance = () => {
+        setMaintenanceBusy(true);
+        setMaintenanceError('');
+        api.post(`/plugin/loan/api/requests/${requestId}/maintenance/`, {
+            is_external_maintenance: Boolean(maintenanceForm.enabled),
+            supplier_id: maintenanceForm.supplier_id
+                ? Number(maintenanceForm.supplier_id)
+                : null,
+            maintenance_reference: maintenanceForm.reference || ''
+        })
+            .then((response) => {
+                setDetail(response.data);
+                setMaintenanceOpen(false);
+            })
+            .catch((err) => setMaintenanceError(errorText(err)))
+            .finally(() => setMaintenanceBusy(false));
+    };
+
+    const approveFacilities = () => {
+        setFacilitiesBusy(true);
+        setFacilitiesError('');
+        api.post(`/plugin/loan/api/requests/${requestId}/facilities-approve/`, {
+            notes: ''
+        })
+            .then((response) => setDetail(response.data))
+            .catch((err) => setFacilitiesError(errorText(err)))
+            .finally(() => setFacilitiesBusy(false));
     };
 
     const allocate = (payload) => {
@@ -952,7 +1015,7 @@ function RequestDetailPage({ context, requestId }) {
         : null;
     const canAllocate = Boolean(
         (detail?.can_approve || detail?.can_handout) &&
-            ['responsible_approval', 'approved', 'partially_approved', 'ready_for_pickup'].includes(
+            ['responsible_approval', 'facilities_approval', 'approved', 'partially_approved', 'ready_for_pickup'].includes(
                 detail?.status
             )
     );
@@ -1007,7 +1070,7 @@ function RequestDetailPage({ context, requestId }) {
                                   color: 'green',
                                   onClick: () => openApprovalFor(detail)
                               },
-                              ['partially_approved', 'responsible_approval'].includes(detail.status)
+                              ['partially_approved', 'responsible_approval', 'facilities_approval'].includes(detail.status)
                                   ? 'Review approval'
                                   : 'Approve'
                           )
@@ -1280,6 +1343,70 @@ function RequestDetailPage({ context, requestId }) {
                 )
             )
         ),
+        detail.is_external_maintenance || detail.can_edit_maintenance
+            ? h(
+                  M.Paper,
+                  { withBorder: true, p: 'md' },
+                  h(
+                      M.Group,
+                      { justify: 'space-between', align: 'flex-start', wrap: 'wrap' },
+                      h(
+                          M.Stack,
+                          { gap: 2 },
+                          h(M.Title, { order: 4 }, 'External maintenance'),
+                          h(
+                              M.Text,
+                              { size: 'sm', c: 'dimmed' },
+                              detail.is_external_maintenance
+                                  ? `${detail.supplier_name || 'Supplier'}${detail.maintenance_reference ? ` · ${detail.maintenance_reference}` : ''}`
+                                  : 'This request is currently a standard loan.'
+                          )
+                      ),
+                      h(
+                          M.Group,
+                          { gap: 'xs' },
+                          detail.facilities_approval_required
+                              ? detail.facilities_approval_pending
+                                  ? h(
+                                        M.Badge,
+                                        { color: 'grape', variant: 'light' },
+                                        'Awaiting facilities approval'
+                                    )
+                                  : h(
+                                        M.Badge,
+                                        { color: 'green', variant: 'light' },
+                                        detail.facilities_approved_by
+                                            ? `Approved by ${detail.facilities_approved_by}`
+                                            : 'Facilities approved'
+                                    )
+                              : null,
+                          detail.can_approve_facilities
+                              ? h(
+                                    M.Button,
+                                    {
+                                        size: 'xs',
+                                        color: 'grape',
+                                        loading: facilitiesBusy,
+                                        onClick: approveFacilities
+                                    },
+                                    'Approve dispatch'
+                                )
+                              : null,
+                          detail.can_edit_maintenance
+                              ? h(
+                                    M.Button,
+                                    { size: 'xs', variant: 'default', onClick: openMaintenance },
+                                    detail.is_external_maintenance ? 'Edit' : 'Set up maintenance'
+                                )
+                              : null
+                      )
+                  ),
+                  detail.facilities_notes
+                      ? h(M.Text, { size: 'sm', c: 'dimmed', mt: 'xs' }, detail.facilities_notes)
+                      : null,
+                  h(ErrorAlert, { error: facilitiesError })
+              )
+            : null,
         detail.responsible_approval_required
             ? h(
                   M.Paper,
@@ -1590,9 +1717,76 @@ function RequestDetailPage({ context, requestId }) {
                     h(
                         M.Button,
                         { loading: approvalBusy, onClick: submitApproval },
-                        detail?.status === 'partially_approved'
+                        ['partially_approved', 'responsible_approval', 'facilities_approval'].includes(detail?.status)
                             ? 'Update approval'
                             : 'Approve quantities'
+                    )
+                )
+            )
+        ),
+        h(
+            M.Modal,
+            {
+                opened: maintenanceOpen,
+                onClose: () => setMaintenanceOpen(false),
+                title: 'External maintenance dispatch',
+                centered: true
+            },
+            h(
+                M.Stack,
+                { gap: 'sm' },
+                h(M.Switch, {
+                    label: 'Send this stock to a supplier for maintenance',
+                    checked: Boolean(maintenanceForm.enabled),
+                    onChange: (event) => {
+                        const checked = event.currentTarget.checked;
+                        setMaintenanceForm((current) => ({
+                            ...current,
+                            enabled: checked
+                        }));
+                    }
+                }),
+                maintenanceForm.enabled
+                    ? h(M.Select, {
+                          label: 'Supplier',
+                          placeholder: 'Select a supplier',
+                          data: suppliers,
+                          searchable: true,
+                          clearable: true,
+                          value: maintenanceForm.supplier_id,
+                          onChange: (value) =>
+                              setMaintenanceForm((current) => ({
+                                  ...current,
+                                  supplier_id: value
+                              }))
+                      })
+                    : null,
+                maintenanceForm.enabled
+                    ? h(M.TextInput, {
+                          label: 'Maintenance reference',
+                          value: maintenanceForm.reference,
+                          onChange: (event) => {
+                              const value = event.currentTarget.value;
+                              setMaintenanceForm((current) => ({
+                                  ...current,
+                                  reference: value
+                              }));
+                          }
+                      })
+                    : null,
+                h(ErrorAlert, { error: maintenanceError }),
+                h(
+                    M.Group,
+                    { justify: 'flex-end' },
+                    h(
+                        M.Button,
+                        { variant: 'default', onClick: () => setMaintenanceOpen(false) },
+                        'Cancel'
+                    ),
+                    h(
+                        M.Button,
+                        { loading: maintenanceBusy, onClick: submitMaintenance },
+                        'Save dispatch'
                     )
                 )
             )
@@ -1727,7 +1921,7 @@ function RequestDetailPage({ context, requestId }) {
                 M.Stack,
                 { gap: 'sm' },
                 h(M.Textarea, { label: 'Notes', minRows: 3, value: notes, onChange: (event) => setNotes(event.currentTarget.value) }),
-                action === 'checkout' ? h(SignaturePad, { value: signature, onChange: setSignature, label: 'Borrower signature', required: true }) : null,
+                action === 'checkout' ? h(SignaturePad, { value: signature, onChange: setSignature, label: detail?.is_external_maintenance ? 'Supplier representative signature' : 'Borrower signature', required: true }) : null,
                 actionError ? h(M.Text, { size: 'sm', c: 'red' }, actionError) : null,
                 h(M.Group, { justify: 'flex-end' }, h(M.Button, { variant: 'default', onClick: () => setAction(null) }, 'Cancel'), h(M.Button, { loading: actionBusy, color: action === 'reject' ? 'red' : action === 'approve' ? 'green' : undefined, onClick: submitAction }, action === 'checkout' ? 'Confirm handout' : action === 'approve' ? 'Approve' : 'Reject'))
             )
@@ -2069,7 +2263,7 @@ function RequestsPanel({ context, onDataChanged, refreshToken = 0 }) {
                                                                   `/plugin/loan/requests/${request.pk}?approve=1`
                                                               )
                                                       },
-                                                      ['partially_approved', 'responsible_approval'].includes(request.status)
+                                                      ['partially_approved', 'responsible_approval', 'facilities_approval'].includes(request.status)
                                                           ? 'Review approval'
                                                           : 'Approve'
                                                   )
@@ -3715,11 +3909,36 @@ function SetupPanel({ context }) {
                 h(
                     M.Group,
                     { justify: 'space-between' },
+                    h(M.Text, { fw: 600 }, 'Maintenance location'),
+                    h(M.Code, null, data?.maintenance_location || 'Not configured')
+                ),
+                h(
+                    M.Group,
+                    { justify: 'space-between' },
+                    h(M.Text, { fw: 600 }, 'Maintenance status'),
+                    h(M.Code, null, data?.maintenance_status || 'Not configured')
+                ),
+                h(
+                    M.Group,
+                    { justify: 'space-between' },
                     h(M.Text, { fw: 600 }, 'Configured'),
                     h(
                         M.Badge,
                         { color: data?.configured ? 'green' : 'red', variant: 'light' },
                         data?.configured ? 'Ready' : 'Incomplete'
+                    )
+                ),
+                h(
+                    M.Group,
+                    { justify: 'space-between' },
+                    h(M.Text, { fw: 600 }, 'Maintenance configured'),
+                    h(
+                        M.Badge,
+                        {
+                            color: data?.maintenance_configured ? 'green' : 'gray',
+                            variant: 'light'
+                        },
+                        data?.maintenance_configured ? 'Ready' : 'Not configured'
                     )
                 ),
                 h(
@@ -4672,7 +4891,7 @@ function AdminConsole({ context }) {
         access
             ? h(
                   M.SimpleGrid,
-                  { cols: { base: 2, sm: 7 }, spacing: 'sm' },
+                  { cols: { base: 2, sm: 8 }, spacing: 'sm' },
                   h(StatCard, {
                       label: 'Pending requests',
                       value: access.pending_requests,
@@ -4682,6 +4901,11 @@ function AdminConsole({ context }) {
                       label: 'Responsible approval',
                       value: access.responsible_approval_requests,
                       color: 'orange.6'
+                  }),
+                  h(StatCard, {
+                      label: 'Facilities approval',
+                      value: access.facilities_approval_requests,
+                      color: 'grape.6'
                   }),
                   h(StatCard, {
                       label: 'Approved',

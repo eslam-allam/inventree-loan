@@ -51,8 +51,14 @@
         <section class="loan-panel">
             <div class="loan-panel-header"><div><h2>{% trans "Request information" %}</h2></div></div>
             <dl class="loan-details">
-                <dt>{% trans "Name" %}</dt><dd>{{ request_obj.requester_display }}</dd>
-                <dt>{% trans "Email" %}</dt><dd>{{ request_obj.requester_email_display|default:"—" }}</dd>
+                {% if request_obj.is_external_maintenance %}
+                    <dt>{% trans "Maintenance supplier" %}</dt><dd>{{ request_obj.recipient_display }}</dd>
+                    <dt>{% trans "Supplier email" %}</dt><dd>{{ request_obj.recipient_email_display|default:"—" }}</dd>
+                    <dt>{% trans "Maintenance reference" %}</dt><dd>{{ request_obj.maintenance_reference|default:"—" }}</dd>
+                {% else %}
+                    <dt>{% trans "Name" %}</dt><dd>{{ request_obj.requester_display }}</dd>
+                    <dt>{% trans "Email" %}</dt><dd>{{ request_obj.requester_email_display|default:"—" }}</dd>
+                {% endif %}
                 <dt>{% trans "Pickup date" %}</dt><dd>{{ request_obj.needed_by|date:"M j, Y"|default:"—" }}</dd>
                 <dt>{% trans "Requested return" %}</dt><dd>{{ request_obj.return_by|date:"M j, Y"|default:"—" }}</dd>
                 <dt>{% trans "Purpose" %}</dt><dd>{{ request_obj.purpose|default:"—"|linebreaksbr }}</dd>

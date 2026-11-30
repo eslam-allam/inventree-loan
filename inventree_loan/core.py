@@ -81,6 +81,30 @@ class InvenTreeLoanPlugin(
             ),
             "default": "ON_LOAN",
         },
+        "MAINTENANCE_LOCATION": {
+            "name": _("Maintenance location"),
+            "description": _(
+                "Stock location used while items are with a supplier for maintenance."
+            ),
+            "model": "stock.stocklocation",
+            "model_filters": {"structural": False},
+            "required": False,
+        },
+        "MAINTENANCE_LOCATION_NAME": {
+            "name": _("Maintenance location name"),
+            "description": _(
+                "Location name created by the setup action when no maintenance "
+                "location is configured."
+            ),
+            "default": "At Supplier",
+        },
+        "MAINTENANCE_STATUS_NAME": {
+            "name": _("Maintenance status name"),
+            "description": _(
+                "Internal name for the custom status used while stock is with a supplier."
+            ),
+            "default": "AT_SUPPLIER",
+        },
         "LOANABLE_CATEGORY": {
             "name": _("Loanable part category"),
             "description": _(
@@ -138,6 +162,24 @@ class InvenTreeLoanPlugin(
             "description": _("Requests must be approved before items can be handed out."),
             "default": True,
             "validator": bool,
+        },
+        "REQUIRE_FACILITIES_APPROVAL": {
+            "name": _("Require facilities approval"),
+            "description": _(
+                "External maintenance dispatches must be approved by the "
+                "facilities group before pickup or handout."
+            ),
+            "default": False,
+            "validator": bool,
+        },
+        "FACILITIES_GROUP": {
+            "name": _("Facilities approval group"),
+            "description": _(
+                "Active members of this group can approve external maintenance "
+                "dispatches."
+            ),
+            "model": "auth.group",
+            "required": False,
         },
         "REQUIRE_RESPONSIBLE_APPROVAL": {
             "name": _("Require responsible owner approval"),

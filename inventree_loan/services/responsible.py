@@ -154,58 +154,60 @@ def refresh_approval_status(request: LoanRequest) -> bool:
     """
     if request.status not in {
         LoanRequestStatus.RESPONSIBLE_APPROVAL,
+        LoanRequestStatus.FACILITIES_APPROVAL,
         LoanRequestStatus.APPROVED,
         LoanRequestStatus.PARTIALLY_APPROVED,
         LoanRequestStatus.READY_FOR_PICKUP,
     }:
         return False
 
-    pending = has_pending_owner_approvals(request)
-    if pending:
+    from .maintenance import facilities_approval_pending
+
+    pending_owners = has_pending_owner_approvals(request)
+    pending_facilities = facilities_approval_pending(request)
+    fully_approved = all(
+        line.approved_quantity >= line.quantity for line in request.lines.all()
+    )
+    if pending_owners:
         new_status = LoanRequestStatus.RESPONSIBLE_APPROVAL
+    elif pending_facilities:
+        new_status = LoanRequestStatus.FACILITIES_APPROVAL
     else:
-        fully_approved = all(
-            line.approved_quantity >= line.quantity
-            for line in request.lines.all()
-        )
         new_status = (
             LoanRequestStatus.APPROVED
             if fully_approved
             else LoanRequestStatus.PARTIALLY_APPROVED
         )
 
-    if pending and request.status == LoanRequestStatus.READY_FOR_PICKUP:
-        # A ready request whose allocations changed must be re-approved.
-        new_status = LoanRequestStatus.RESPONSIBLE_APPROVAL
-    elif (
-        not pending
-        and request.status == LoanRequestStatus.READY_FOR_PICKUP
-    ):
-        return False
+    if request.status == LoanRequestStatus.READY_FOR_PICKUP:
+        if not pending_owners and not pending_facilities:
+            return False
+        # New approvals invalidate the packed state.
+        from ..models import LoanPickup, LoanPickupStatus
+
+        pickup = LoanPickup.objects.filter(request=request).first()
+        if pickup is not None and pickup.status == LoanPickupStatus.READY:
+            pickup.status = LoanPickupStatus.PACKING
+            pickup.ready_at = None
+            pickup.save(update_fields=["status", "ready_at", "updated"])
 
     if request.status != new_status:
         request.status = new_status
         request.save(update_fields=["status", "updated"])
-    return pending
+    return pending_owners or pending_facilities
 
 
 def release_disabled_responsible_approval(request: LoanRequest) -> bool:
-    """Return an awaiting request to normal approval when the toggles are off."""
-    if require_responsible_approval() or require_stock_owner_approval():
-        return False
-    if request.status != LoanRequestStatus.RESPONSIBLE_APPROVAL:
+    """Recalculate an approval status after settings or allocations change."""
+    if request.status not in {
+        LoanRequestStatus.RESPONSIBLE_APPROVAL,
+        LoanRequestStatus.FACILITIES_APPROVAL,
+    }:
         return False
 
-    fully_approved = all(
-        line.approved_quantity >= line.quantity for line in request.lines.all()
-    )
-    request.status = (
-        LoanRequestStatus.APPROVED
-        if fully_approved
-        else LoanRequestStatus.PARTIALLY_APPROVED
-    )
-    request.save(update_fields=["status", "updated"])
-    return True
+    previous = request.status
+    refresh_approval_status(request)
+    return request.status != previous
 
 
 def _parse_ids(values) -> set[int] | None:
@@ -381,11 +383,23 @@ def approve_owner_approvals(
             stock_item_id=allocation.stock_item_id,
         )
 
+    previous_status = request.status
     still_pending = refresh_approval_status(request)
     if not still_pending:
         from .notifications import notify_request_decided, notify_responsible_complete
 
         notify_request_decided(request)
         notify_responsible_complete(request)
+    elif (
+        request.status == LoanRequestStatus.FACILITIES_APPROVAL
+        and previous_status != LoanRequestStatus.FACILITIES_APPROVAL
+    ):
+        from .notifications import (
+            notify_facilities_requested,
+            notify_request_awaiting_facilities,
+        )
+
+        notify_facilities_requested(request)
+        notify_request_awaiting_facilities(request)
 
     return request

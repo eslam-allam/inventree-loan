@@ -161,6 +161,23 @@ def require_stock_owner_approval() -> bool:
     return bool(get_setting("REQUIRE_STOCK_OWNER_APPROVAL", False))
 
 
+def require_facilities_approval() -> bool:
+    """Return True when external maintenance needs facilities approval."""
+    return bool(get_setting("REQUIRE_FACILITIES_APPROVAL", False))
+
+
+def get_facilities_group():
+    """Return the configured facilities approval group, if any."""
+    value = get_setting("FACILITIES_GROUP", None)
+    if not value:
+        return None
+    if hasattr(value, "pk"):
+        return value
+    from django.contrib.auth.models import Group
+
+    return Group.objects.filter(pk=value).first()
+
+
 def stock_owner_approval_policy() -> str:
     """Return how part and stock owner approvals interact."""
     policy = str(

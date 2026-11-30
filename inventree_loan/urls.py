@@ -187,6 +187,18 @@ urlpatterns = [
         name="api_request_responsible_approve",
     ),
     path(
+        "api/requests/<int:pk>/maintenance/",
+        _class_view("inventree_loan.api.views", "RequestMaintenanceView"),
+        name="api_request_maintenance",
+    ),
+    path(
+        "api/requests/<int:pk>/facilities-approve/",
+        _class_view(
+            "inventree_loan.api.views", "RequestFacilitiesApproveView"
+        ),
+        name="api_request_facilities_approve",
+    ),
+    path(
         "api/requests/<int:pk>/cancel/",
         _class_view("inventree_loan.api.views", "RequestCancelView"),
         name="api_request_cancel",
@@ -268,6 +280,11 @@ urlpatterns = [
         "api/custom-fields/<int:pk>/",
         _class_view("inventree_loan.api.views", "CustomFieldDetailView"),
         name="api_custom_field_detail",
+    ),
+    path(
+        "api/suppliers/",
+        _class_view("inventree_loan.api.views", "SupplierListView"),
+        name="api_suppliers",
     ),
     path(
         "api/availability/",

@@ -26,9 +26,16 @@
 
     <section class="loan-receipt-grid">
         <div>
-            <h2>{% trans "Requester" %}</h2>
-            <p><strong>{{ request_obj.requester_display }}</strong><br>
-            {{ request_obj.requester_email_display }}</p>
+            {% if request_obj.is_external_maintenance %}
+                <h2>{% trans "Maintenance supplier" %}</h2>
+                <p><strong>{{ request_obj.recipient_display }}</strong><br>
+                {{ request_obj.recipient_email_display }}<br>
+                {{ request_obj.maintenance_reference }}</p>
+            {% else %}
+                <h2>{% trans "Requester" %}</h2>
+                <p><strong>{{ request_obj.requester_display }}</strong><br>
+                {{ request_obj.requester_email_display }}</p>
+            {% endif %}
         </div>
         <div>
             <h2>{% trans "Request dates" %}</h2>

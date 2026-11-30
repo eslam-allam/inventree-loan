@@ -88,6 +88,13 @@ from ..services.requests import (
 )
 from ..services.pickups import mark_ready_for_pickup
 from ..services.custom_fields import custom_field_values
+from ..services.maintenance import (
+    approve_facilities,
+    facilities_approval_pending,
+    facilities_approval_required,
+    update_maintenance_dispatch,
+    user_can_approve_facilities,
+)
 from ..services.responsible import (
     approve_owner_approvals,
     part_approval_required,
@@ -109,7 +116,9 @@ from .serializers import (
     CheckoutSerializer,
     CustomFieldSerializer,
     DecisionSerializer,
+    FacilitiesApprovalSerializer,
     LostSerializer,
+    MaintenanceSerializer,
     PublicRequestCreateSerializer,
     PublicRequestLookupSerializer,
     ReadyForPickupSerializer,
@@ -142,6 +151,7 @@ def _web_url(path: str) -> str:
 REQUEST_OPEN_STATUSES = [
     "pending",
     "responsible_approval",
+    "facilities_approval",
     "approved",
     "partially_approved",
     "ready_for_pickup",
@@ -353,6 +363,13 @@ def _request_summary_data(
         "return_by": _iso(loan_request.return_by),
         "created": _iso(loan_request.created),
         "decided_at": _iso(loan_request.decided_at),
+        "is_external_maintenance": loan_request.is_external_maintenance,
+        "supplier_name": (
+            loan_request.supplier.name
+            if loan_request.supplier_id
+            else ""
+        ),
+        "recipient": loan_request.recipient_display,
         "item_count": item_count,
         "total_quantity": _num(total_quantity),
         "approved_quantity": _num(approved_quantity),
@@ -368,7 +385,13 @@ def _request_summary_data(
         "loan_returned_at": _iso(loan.returned_at) if loan else None,
         "pickup": _pickup_data(getattr(loan_request, "pickup", None)),
         "can_approve": approve
-        and status in {"pending", "partially_approved", "responsible_approval"},
+        and status
+        in {
+            "pending",
+            "partially_approved",
+            "responsible_approval",
+            "facilities_approval",
+        },
         "can_handout": handout,
         "can_mark_ready": approve
         and status in {"approved", "partially_approved", "ready_for_pickup"},
@@ -488,6 +511,7 @@ def _loan_summary_data(loan, user, permissions: dict | None = None) -> dict:
         "borrower_phone": loan.borrower_phone_display,
         "issued_by": str(loan.issued_by) if loan.issued_by else "",
         "issued_at": _iso(loan.issued_at),
+        "checkout_location": loan.checkout_location_id,
         "due_at": _iso(loan.due_at),
         "returned_at": _iso(loan.returned_at),
         "is_overdue": loan.is_overdue,
@@ -654,6 +678,8 @@ def _request_data(request: LoanRequest, user) -> dict:
     handout = can_handout(user)
     responsible_owner_ids = responsible_owner_ids_for_user(user)
     pending_parts, pending_stock = pending_owner_approvals(request)
+    facilities_required = facilities_approval_required(request)
+    facilities_pending = facilities_approval_pending(request)
     part_required_ids = {
         line.pk for line in lines if part_approval_required(line)
     }
@@ -699,6 +725,42 @@ def _request_data(request: LoanRequest, user) -> dict:
         "notes": request.notes,
         "decision_notes": request.decision_notes,
         "custom_fields": custom_field_values(request),
+        "is_external_maintenance": request.is_external_maintenance,
+        "supplier": request.supplier_id,
+        "supplier_name": request.supplier.name if request.supplier_id else "",
+        "supplier_email": request.supplier.email if request.supplier_id else "",
+        "supplier_phone": request.supplier.phone if request.supplier_id else "",
+        "maintenance_reference": request.maintenance_reference,
+        "recipient": request.recipient_display,
+        "recipient_email": request.recipient_email_display,
+        "facilities_approval_required": facilities_required,
+        "facilities_approval_pending": facilities_pending,
+        "facilities_approved_at": _iso(request.facilities_approved_at),
+        "facilities_approved_by": (
+            str(request.facilities_approved_by)
+            if request.facilities_approved_by_id
+            else ""
+        ),
+        "facilities_notes": request.facilities_notes,
+        "can_approve_facilities": bool(
+            facilities_pending
+            and request.status == "facilities_approval"
+            and user_can_approve_facilities(user)
+            and not pending_parts
+            and not pending_stock
+            and request.is_fully_allocated
+        ),
+        "can_edit_maintenance": bool(
+            (approve or handout)
+            and not hasattr(request, "loan")
+            and request.status
+            not in {
+                "fulfilled",
+                "partially_fulfilled",
+                "rejected",
+                "cancelled",
+            }
+        ),
         "decided_by": str(request.decided_by) if request.decided_by else "",
         "decided_at": _iso(request.decided_at),
         "created": _iso(request.created),
@@ -729,10 +791,15 @@ def _request_data(request: LoanRequest, user) -> dict:
         "pickup": _pickup_data(getattr(request, "pickup", None)),
         "can_approve": approve
         and request.status
-        in {"pending", "partially_approved", "responsible_approval"},
+        in {
+            "pending",
+            "partially_approved",
+            "responsible_approval",
+            "facilities_approval",
+        },
         "can_handout": handout,
         "can_mark_ready": approve
-        and not (pending_parts or pending_stock)
+        and not (pending_parts or pending_stock or facilities_pending)
         and request.status
         in {"approved", "partially_approved", "ready_for_pickup"},
         "can_cancel": request.status
@@ -741,11 +808,12 @@ def _request_data(request: LoanRequest, user) -> dict:
             "approved",
             "partially_approved",
             "responsible_approval",
+            "facilities_approval",
             "ready_for_pickup",
             "partially_fulfilled",
         },
         "can_checkout": handout
-        and not (pending_parts or pending_stock)
+        and not (pending_parts or pending_stock or facilities_pending)
         and (
             request.status
             in {"approved", "partially_approved", "ready_for_pickup"}
@@ -854,6 +922,15 @@ def _loan_data(loan: Loan, user, include_events: bool = False) -> dict:
         "borrower_phone": loan.borrower_phone_display,
         "issued_by": str(loan.issued_by) if loan.issued_by else "",
         "issued_at": _iso(loan.issued_at),
+        "checkout_location": loan.checkout_location_id,
+        "is_external_maintenance": (
+            loan.request.is_external_maintenance if loan.request_id else False
+        ),
+        "supplier_name": (
+            loan.request.supplier.name
+            if loan.request_id and loan.request.supplier_id
+            else ""
+        ),
         "due_at": _iso(loan.due_at),
         "returned_at": _iso(loan.returned_at),
         "signature_checkout": loan.signature_checkout,
@@ -1345,6 +1422,53 @@ class RequestResponsibleApproveView(LoanAPIView):
         )
 
 
+class RequestMaintenanceView(LoanAPIView):
+    """Set or clear external-maintenance details."""
+
+    def post(self, request, pk):
+        loan_request = get_object_or_404(visible_requests(request.user), pk=pk)
+        serializer = MaintenanceSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        try:
+            loan_request = update_maintenance_dispatch(
+                loan_request,
+                request.user,
+                enabled=data.get("is_external_maintenance", False),
+                supplier_id=data.get("supplier_id"),
+                reference=data.get("maintenance_reference", ""),
+            )
+        except DjangoValidationError as exc:
+            raise ValidationError(_drf_error(exc)) from None
+        return Response(
+            _request_data(
+                request_with_lines(request.user, loan_request.pk), request.user
+            )
+        )
+
+
+class RequestFacilitiesApproveView(LoanAPIView):
+    """Approve a maintenance dispatch as Facilities."""
+
+    def post(self, request, pk):
+        loan_request = get_object_or_404(visible_requests(request.user), pk=pk)
+        serializer = FacilitiesApprovalSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        try:
+            loan_request = approve_facilities(
+                loan_request,
+                request.user,
+                serializer.validated_data.get("notes", ""),
+            )
+        except DjangoValidationError as exc:
+            raise ValidationError(_drf_error(exc)) from None
+        return Response(
+            _request_data(
+                request_with_lines(request.user, loan_request.pk), request.user
+            )
+        )
+
+
 class RequestCancelView(LoanAPIView):
     """Cancel a request."""
 
@@ -1600,8 +1724,16 @@ class ScanView(LoanAPIView):
 
 
 def _setup_data() -> dict:
+    from ..services.setup import (
+        get_maintenance_location,
+        get_maintenance_status,
+        is_maintenance_configured,
+    )
+
     location = get_loan_location()
     status = get_on_loan_status()
+    maintenance_location = get_maintenance_location()
+    maintenance_status = get_maintenance_status()
     return {
         "configured": is_configured(),
         "location": getattr(location, "pathstring", ""),
@@ -1609,6 +1741,13 @@ def _setup_data() -> dict:
         "status": getattr(status, "label", ""),
         "status_key": getattr(status, "key", None),
         "status_logical_key": getattr(status, "logical_key", None),
+        "maintenance_configured": is_maintenance_configured(),
+        "maintenance_location": getattr(
+            maintenance_location, "pathstring", ""
+        ),
+        "maintenance_location_id": getattr(maintenance_location, "pk", None),
+        "maintenance_status": getattr(maintenance_status, "label", ""),
+        "maintenance_status_key": getattr(maintenance_status, "key", None),
     }
 
 
@@ -1676,6 +1815,9 @@ class StatsView(LoanAPIView):
             "pending_requests": visible_requests_qs.filter(status="pending").count(),
             "responsible_approval_requests": visible_requests_qs.filter(
                 status="responsible_approval"
+            ).count(),
+            "facilities_approval_requests": visible_requests_qs.filter(
+                status="facilities_approval"
             ).count(),
             "approved_requests": visible_requests_qs.filter(status="approved").count(),
             "partially_approved_requests": visible_requests_qs.filter(
@@ -1935,6 +2077,27 @@ class CustomFieldDetailView(LoanAPIView):
         field.active = False
         field.save(update_fields=["active", "updated"])
         return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class SupplierListView(LoanAPIView):
+    """Supplier companies available for maintenance dispatches."""
+
+    def get(self, request):
+        if not (can_approve(request.user) or can_handout(request.user)):
+            raise PermissionDenied(
+                "You do not have permission to view maintenance suppliers"
+            )
+        from company.models import Company
+
+        companies = Company.objects.filter(is_supplier=True).order_by("name")[:200]
+        return Response(
+            {
+                "results": [
+                    {"pk": company.pk, "name": company.name}
+                    for company in companies
+                ]
+            }
+        )
 
 
 class AvailabilityView(LoanAPIView):

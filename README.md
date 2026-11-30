@@ -323,6 +323,25 @@ quantities and the stock has been allocated.
 - Owners do not need a loan staff role. They can see the request from the Loans
   page and receive an in-app notification and email when enabled.
 
+### External maintenance dispatches
+
+Stock can be sent to a supplier for maintenance outside the premises. Staff flag
+an existing request as **External maintenance**, select an InvenTree supplier
+Company and optionally enter a maintenance reference.
+
+- **Require facilities approval** enables an additional approval gate.
+- **Facilities approval group** controls who can approve the dispatch; any
+  active member can approve.
+- **Maintenance location** and **maintenance status name** control where stock
+  is moved while it is with the supplier.
+- Facilities approval happens after stock allocation and any part/stock owner
+  approvals.
+- Ready-for-pickup and handout stay blocked until Facilities approves.
+- Changing the supplier or maintenance details resets Facilities approval.
+- The supplier is shown as the recipient on the loan, receipts and pickup label.
+- The supplier representative must sign on handout.
+- Return restores the stock's original location and status.
+
 ### Pack and mark ready for pickup
 
 1. Open an approved or partially approved request. A pickup box reference is
@@ -463,6 +482,10 @@ The scanner accepts:
 | Require responsible owner approval | off | Part responsible owners approve their approved lines |
 | Require stock owner approval | off | Allocated stock owners approve their stock |
 | Part/stock owner policy | both | `both` or `stock_owner` takes precedence |
+| Require facilities approval | off | Maintenance dispatches need Facilities approval |
+| Facilities approval group | — | Group whose members can approve dispatches |
+| Maintenance location | — | Location used while stock is with a supplier |
+| Maintenance status name | `AT_SUPPLIER` | Custom status used while with a supplier |
 | Allow walk-in checkout | on | Desk staff can create direct loans |
 | Allow renewals / max renewals | on / 1 | Renewal policy |
 | Require responsibility acknowledgement | on | Requester agreement checkbox |

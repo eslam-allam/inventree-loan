@@ -302,6 +302,66 @@ def notify_responsible_complete(request):
         send_email(user, name, f"{message}\n\n{link}")
 
 
+def notify_facilities_requested(request):
+    """Notify facilities approvers about a maintenance dispatch."""
+    from .maintenance import facilities_group_users
+
+    name = f"Facilities approval needed for {request.reference}"
+    supplier = request.supplier.name if request.supplier_id else "the supplier"
+    message = (
+        f"External maintenance dispatch to {supplier} is ready for facilities approval."
+    )
+    link = request_link(request)
+    users = facilities_group_users()
+    if users:
+        notify_users(users, name, message, target=request, link=link)
+        for user in users:
+            send_email(user, name, f"{message}\n\n{link}")
+        return
+
+    managers = manager_users()
+    name = f"Facilities group missing for {request.reference}"
+    message = (
+        "No active users are available in the configured facilities approval group."
+    )
+    notify_users(managers, name, message, target=request, link=link)
+    for user in managers:
+        send_email(user, name, f"{message}\n\n{link}")
+
+
+def notify_request_awaiting_facilities(request):
+    """Tell the requester that facilities approval is still needed."""
+    name = f"Loan request {request.reference} awaiting facilities approval"
+    supplier = request.supplier.name if request.supplier_id else "the supplier"
+    message = (
+        f"Your maintenance dispatch to {supplier} is approved for the listed "
+        "quantities and is waiting for facilities approval."
+    )
+    link = request_link(request)
+    notify_user(request.requester, name, message, target=request, link=link)
+    send_email_address(
+        request.requester_email_display, name, f"{message}\n\n{link}"
+    )
+
+
+def notify_facilities_complete(request):
+    """Notify the requester and loan desk after facilities approval."""
+    name = f"Facilities approved {request.reference}"
+    supplier = request.supplier.name if request.supplier_id else "the supplier"
+    message = (
+        f"Facilities approved the maintenance dispatch to {supplier}. "
+        "The request can now be prepared for pickup."
+    )
+    link = request_link(request)
+    recipients = [request.requester]
+    if request.decided_by_id:
+        recipients.append(request.decided_by)
+    recipients.extend(manager_users())
+    notify_users(recipients, name, message, target=request, link=link)
+    for user in recipients:
+        send_email(user, name, f"{message}\n\n{link}")
+
+
 def notify_request_cancelled(request):
     """Notify the requester that a request was cancelled."""
     name = f"Loan request {request.reference} cancelled"
