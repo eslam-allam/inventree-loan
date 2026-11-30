@@ -439,6 +439,14 @@
         const cartTotal = $('[data-cart-total]', root);
         const neededByInput = $('#needed_by');
         const returnByInput = $('#return_by');
+        const maintenanceToggle = $('[data-maintenance-toggle]', root);
+        const maintenanceFields = $('[data-maintenance-fields]', root);
+        const maintenanceSupplier = $('[data-maintenance-supplier]', root);
+        const maintenanceReference = $('[data-maintenance-reference]', root);
+        const signatureSection = $('[data-signature-section]', root);
+        const staffForm = Boolean(
+            L.user?.authenticated && (L.user.isManager || L.user.isDesk)
+        );
         const submit = $('[data-request-submit]', root);
         const errorBox = $('[data-request-error]', root);
         const successBox = $('[data-request-success]', root);
@@ -482,6 +490,23 @@
         };
         neededByInput?.addEventListener('change', syncDates);
         syncDates();
+
+        const maintenanceEnabled = () => Boolean(maintenanceToggle?.checked);
+        const syncMaintenance = () => {
+            const enabled = maintenanceEnabled();
+            if (maintenanceFields) maintenanceFields.hidden = !enabled;
+            if (maintenanceSupplier) maintenanceSupplier.required = enabled;
+            if (signatureSection) signatureSection.hidden = enabled;
+        };
+        maintenanceToggle?.addEventListener('change', syncMaintenance);
+        if (
+            maintenanceToggle &&
+            new URLSearchParams(window.location.search).get('maintenance') === '1' &&
+            !maintenanceToggle.disabled
+        ) {
+            maintenanceToggle.checked = true;
+        }
+        syncMaintenance();
 
         window.addEventListener('beforeunload', (event) => {
             if (!state.lines.length) return;
@@ -974,7 +999,9 @@
         submit?.addEventListener('click', async (event) => {
             event.preventDefault();
             const requireAck = root.dataset.requireAck === 'true';
-            const requireSignature = root.dataset.requireSignature === 'true';
+            const maintenance = maintenanceEnabled();
+            const requireSignature =
+                root.dataset.requireSignature === 'true' && !maintenance;
             clearError(errorBox);
             $$('.field-error', root).forEach((error) => error.remove());
             $$('[aria-invalid="true"]', root).forEach((field) => clearFieldError(field));
@@ -983,6 +1010,9 @@
             const email = $('#requester_email')?.value.trim() || '';
             const purpose = $('#purpose')?.value.trim() || '';
             const notes = $('#notes')?.value.trim() || '';
+            const supplierId = maintenanceSupplier?.value || '';
+            const maintenanceReferenceValue =
+                maintenanceReference?.value.trim() || '';
             const acknowledged = $('#responsibility_ack')?.checked;
             const neededBy = $('#needed_by')?.value;
             const returnBy = $('#return_by')?.value;
@@ -998,6 +1028,12 @@
                 return undefined;
             }
             if (!name) return fail('Enter your full name.', $('#requester_name'));
+            if (maintenance && !supplierId) {
+                return fail(
+                    'Choose a supplier for the maintenance dispatch.',
+                    maintenanceSupplier
+                );
+            }
             if (!email || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
                 return fail('Enter a valid email address.', $('#requester_email'));
             }
@@ -1069,9 +1105,16 @@
                 signature: signatureValue,
                 custom_fields: customFields
             };
+            if (maintenance) {
+                payload.is_external_maintenance = true;
+                payload.supplier_id = Number(supplierId);
+                payload.maintenance_reference = maintenanceReferenceValue;
+            }
+            const endpoint =
+                staffForm && L.api.requests ? L.api.requests : L.api.publicRequests;
             setBusy(submit, true, 'Sending…');
             try {
-                const created = await api(L.api.publicRequests, {
+                const created = await api(endpoint, {
                     method: 'POST',
                     body: JSON.stringify(payload)
                 });
@@ -1079,9 +1122,24 @@
                 renderCart();
                 closeBasket();
                 clearSignature();
+                const links = [];
+                if (created.track_url) {
+                    links.push(
+                        `<a href="${esc(created.track_url)}">Track this request</a>`
+                    );
+                } else if (created.request_url) {
+                    links.push(
+                        `<a href="${esc(created.request_url)}">Open request</a>`
+                    );
+                }
+                if (created.receipt_url) {
+                    links.push(
+                        `<a href="${esc(created.receipt_url)}" target="_blank" rel="noopener">Print request receipt</a>`
+                    );
+                }
                 showSuccess(
                     successBox,
-                    `Your request reference is <strong>${esc(created.reference)}</strong>.<br><a href="${esc(created.track_url)}">Track this request</a> · <a href="${esc(created.receipt_url)}" target="_blank" rel="noopener">Print request receipt</a>.`
+                    `Request reference: <strong>${esc(created.reference)}</strong>.${links.length ? `<br>${links.join(' · ')}` : ''}`
                 );
                 submit.innerHTML = 'Request sent';
                 submit.disabled = true;

@@ -329,9 +329,10 @@ quantities and the stock has been allocated.
 
 ### External maintenance dispatches
 
-Stock can be sent to a supplier for maintenance outside the premises. Staff flag
-an existing request as **External maintenance**, select an InvenTree supplier
-Company and optionally enter a maintenance reference.
+Stock can be sent to a supplier for maintenance outside the premises. Signed-in
+loan staff see an **External maintenance** option directly on the request form;
+enabling it reveals the supplier and maintenance-reference fields. Staff can
+also flag an existing request later from the request detail page.
 
 - **Require facilities approval** enables an additional approval gate.
 - **Facilities approval group** controls who can approve the dispatch; any

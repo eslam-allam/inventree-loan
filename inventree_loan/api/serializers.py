@@ -27,6 +27,15 @@ class RequestCreateSerializer(serializers.Serializer):
     signature = serializers.CharField(required=False, allow_blank=True, default="")
     requester_name = serializers.CharField(required=False, allow_blank=True, default="")
     requester_email = serializers.EmailField(required=False, allow_blank=True, default="")
+    is_external_maintenance = serializers.BooleanField(
+        required=False, default=False
+    )
+    supplier_id = serializers.IntegerField(
+        required=False, allow_null=True, default=None
+    )
+    maintenance_reference = serializers.CharField(
+        required=False, allow_blank=True, default=""
+    )
 
 
 class PublicRequestCreateSerializer(RequestCreateSerializer):
@@ -42,6 +51,11 @@ class PublicRequestCreateSerializer(RequestCreateSerializer):
     def validate(self, attrs):
         """Enforce the configurable public form field requirements."""
         from ..config import get_public_field_config
+
+        if attrs.get("is_external_maintenance"):
+            raise serializers.ValidationError(
+                "External maintenance requests require a staff account."
+            )
 
         config = get_public_field_config()
         required = {

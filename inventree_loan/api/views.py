@@ -719,6 +719,10 @@ def _request_data(request: LoanRequest, user) -> dict:
             else ""
         ),
         "request_url": _web_url(f"/plugin/loan/requests/{request.pk}"),
+        "receipt_url": reverse(
+            "plugin:loan:public_request_receipt",
+            args=[request.public_token],
+        ),
         "purpose": request.purpose,
         "needed_by": _iso(request.needed_by),
         "return_by": _iso(request.return_by),
@@ -1310,7 +1314,10 @@ class RequestListCreateView(LoanAPIView):
         )
 
     def post(self, request):
-        if not can_request(request.user):
+        staff_user = bool(
+            can_approve(request.user) or can_handout(request.user)
+        )
+        if not staff_user and not can_request(request.user):
             raise PermissionDenied("You do not have permission to request loans")
         serializer = RequestCreateSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -1327,6 +1334,11 @@ class RequestListCreateView(LoanAPIView):
                 requester_name=data.get("requester_name", ""),
                 requester_email=data.get("requester_email", ""),
                 signature=data.get("signature", ""),
+                is_external_maintenance=data.get(
+                    "is_external_maintenance", False
+                ),
+                supplier_id=data.get("supplier_id"),
+                maintenance_reference=data.get("maintenance_reference", ""),
             )
         except DjangoValidationError as exc:
             raise ValidationError(_drf_error(exc)) from None

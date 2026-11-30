@@ -152,6 +152,28 @@ def _render_request_new(request):
     # The public form is available to everyone; the old group restriction only
     # applies to the authenticated account pages.
     context["can_request"] = True
+
+    from company.models import Company
+
+    from .config import get_facilities_group, require_facilities_approval
+    from .services.setup import is_maintenance_configured
+
+    maintenance_available = bool(context["is_manager"] or context["is_desk"])
+    context.update(
+        {
+            "maintenance_available": maintenance_available,
+            "maintenance_configured": is_maintenance_configured(),
+            "facilities_required": require_facilities_approval(),
+            "facilities_group_configured": get_facilities_group() is not None,
+            "suppliers": (
+                list(
+                    Company.objects.filter(is_supplier=True).order_by("name")
+                )
+                if maintenance_available
+                else []
+            ),
+        }
+    )
     return render(request, "inventree_loan/request_form.html", context)
 
 

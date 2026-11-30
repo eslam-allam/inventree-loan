@@ -24,7 +24,7 @@ from ..models import (
     LoanRequestLine,
     LoanRequestStatus,
 )
-from ..permissions import can_request
+from ..permissions import can_approve, can_handout, can_request
 from ..utils import clean_signature, local_today
 from .notifications import (
     notify_request_awaiting_responsible,
@@ -704,12 +704,53 @@ def create_request(
     require_signature: bool = True,
     purpose_required: bool = True,
     custom_fields: dict | None = None,
+    is_external_maintenance: bool = False,
+    supplier_id=None,
+    maintenance_reference: str = "",
 ) -> LoanRequest:
     """Create a loan request with validated lines.
 
     Authenticated requesters use their account; anonymous requesters provide
     their own contact details and signature through the public form.
     """
+    staff_user = bool(
+        user is not None and (can_approve(user) or can_handout(user))
+    )
+    staff_dispatch = bool(staff_user and is_external_maintenance)
+
+    supplier = None
+    if is_external_maintenance:
+        if not staff_dispatch:
+            raise PermissionDenied(
+                "External maintenance requests require loan staff"
+            )
+        from company.models import Company
+        from ..config import get_facilities_group, require_facilities_approval
+        from .setup import is_maintenance_configured
+
+        try:
+            supplier = Company.objects.get(pk=supplier_id)
+        except (Company.DoesNotExist, TypeError, ValueError):
+            raise ValidationError(
+                {"supplier_id": _("Select a maintenance supplier")}
+            ) from None
+        if not supplier.is_supplier:
+            raise ValidationError(
+                {"supplier_id": _("The selected company is not a supplier")}
+            )
+        if not is_maintenance_configured():
+            raise ValidationError(
+                _(
+                    "Configure the maintenance location and status before creating a maintenance dispatch"
+                )
+            )
+        if require_facilities_approval() and get_facilities_group() is None:
+            raise ValidationError(
+                _(
+                    "Configure the facilities approval group before creating a maintenance dispatch"
+                )
+            )
+
     if user is None:
         if not allow_anonymous:
             raise PermissionDenied("You do not have permission to request loans")
@@ -728,7 +769,7 @@ def create_request(
                 {"requester_email": _("Enter a valid email address")}
             ) from None
     else:
-        if not can_request(user):
+        if not staff_user and not can_request(user):
             raise PermissionDenied("You do not have permission to request loans")
         requester_name = (
             (requester_name or "").strip()
@@ -744,7 +785,7 @@ def create_request(
     if purpose_required and not (purpose or "").strip():
         raise ValidationError({"purpose": _("Please describe the purpose of the loan")})
 
-    require_signature = require_signature and bool(
+    require_signature = require_signature and not staff_dispatch and bool(
         get_setting("REQUIRE_REQUEST_SIGNATURE", True)
     )
     signature = clean_signature(signature, required=require_signature)
@@ -778,6 +819,11 @@ def create_request(
         notes=(notes or "").strip(),
         responsibility_ack=responsibility_ack,
         custom_fields=custom_fields,
+        is_external_maintenance=staff_dispatch,
+        supplier=supplier if staff_dispatch else None,
+        maintenance_reference=(maintenance_reference or "").strip()
+        if staff_dispatch
+        else "",
     )
 
     for line in cleaned:
@@ -798,6 +844,13 @@ def create_request(
         lines=len(cleaned),
         signed=bool(signature),
     )
+    if staff_dispatch:
+        LoanEvent.record(
+            request=request,
+            event_type=LoanEventType.MAINTENANCE_UPDATED,
+            actor=user,
+            notes=f"Maintenance dispatch to {supplier.name}",
+        )
     notify_request_submitted(request)
     return request
 

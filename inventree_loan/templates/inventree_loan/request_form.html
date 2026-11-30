@@ -152,6 +152,36 @@
                 </div>
                 {% endif %}
 
+                {% if maintenance_available %}
+                <h3 class="it-form-section">{% trans "Maintenance dispatch" %}</h3>
+                <label class="loan-check">
+                    <input type="checkbox" id="is_external_maintenance" name="is_external_maintenance" data-maintenance-toggle{% if not maintenance_configured or facilities_required and not facilities_group_configured %} disabled{% endif %}>
+                    <span>{% trans "Send these items to a supplier for external maintenance." %}</span>
+                </label>
+                {% if not maintenance_configured %}
+                    <p class="loan-muted loan-small">{% trans "Configure the maintenance location and status in the plugin setup before creating a dispatch." %}</p>
+                {% elif facilities_required and not facilities_group_configured %}
+                    <p class="loan-muted loan-small">{% trans "Configure the facilities approval group before creating a maintenance dispatch." %}</p>
+                {% elif facilities_required %}
+                    <p class="loan-muted loan-small">{% trans "Facilities approval is required before these items can be handed to the supplier." %}</p>
+                {% endif %}
+                <div data-maintenance-fields hidden>
+                    <div class="loan-field">
+                        <label class="loan-label" for="maintenance_supplier">{% trans "Supplier" %} <span class="loan-required">*</span></label>
+                        <select class="loan-select" id="maintenance_supplier" name="maintenance_supplier" data-maintenance-supplier>
+                            <option value="">{% trans "Choose…" %}</option>
+                            {% for supplier in suppliers %}
+                                <option value="{{ supplier.pk }}">{{ supplier.name }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="loan-field">
+                        <label class="loan-label" for="maintenance_reference">{% trans "Maintenance reference" %}</label>
+                        <input class="loan-input" id="maintenance_reference" name="maintenance_reference" maxlength="100" autocomplete="off" data-maintenance-reference>
+                    </div>
+                </div>
+                {% endif %}
+
                 {% if public_fields.purpose != 'hidden' or public_fields.notes != 'hidden' %}
                 <h3 class="it-form-section">{% trans "Purpose" %}</h3>
                 {% if public_fields.purpose != 'hidden' %}
@@ -206,14 +236,16 @@
                     <span>{% trans "I agree to return the items by the due date and accept responsibility for loss or damage." %}{% if require_responsibility_ack %} <span class="loan-required">*</span>{% endif %}</span>
                 </label>
 
-                <h3 class="it-form-section">{% trans "Signature" %}</h3>
-                <div class="signature-field">
-                    <div class="signature-head">
-                        <span class="loan-label">{% trans "Sign below" %}{% if require_request_signature %} <span class="loan-required">*</span>{% endif %}</span>
-                        <button class="it-btn it-btn-small" type="button" data-signature-clear>{% trans "Clear" %}</button>
+                <div data-signature-section>
+                    <h3 class="it-form-section">{% trans "Signature" %}</h3>
+                    <div class="signature-field">
+                        <div class="signature-head">
+                            <span class="loan-label">{% trans "Sign below" %}{% if require_request_signature %} <span class="loan-required">*</span>{% endif %}</span>
+                            <button class="it-btn it-btn-small" type="button" data-signature-clear>{% trans "Clear" %}</button>
+                        </div>
+                        <canvas class="signature-canvas" data-signature-canvas aria-label="{% trans 'Sign with a mouse, finger or stylus' %}"></canvas>
+                        <p class="signature-help">{% trans "Sign with a mouse, finger or stylus. Your signature is stored with the request." %}</p>
                     </div>
-                    <canvas class="signature-canvas" data-signature-canvas aria-label="{% trans 'Sign with a mouse, finger or stylus' %}"></canvas>
-                    <p class="signature-help">{% trans "Sign with a mouse, finger or stylus. Your signature is stored with the request." %}</p>
                 </div>
 
                 <div class="loan-success" role="status" data-request-success hidden></div>

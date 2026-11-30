@@ -228,6 +228,77 @@ class MaintenanceDispatchTests(InvenTreeAPITestCase):
         )
         self.assertTrue(response.data["facilities_approval_pending"])
 
+    def test_staff_can_create_maintenance_from_request_form_api(self):
+        with self._configured():
+            response = self.client.post(
+                "/plugin/loan/api/requests/",
+                {
+                    "lines": [{"part_id": self.part.pk, "quantity": 1}],
+                    "purpose": "Send for supplier maintenance",
+                    "responsibility_ack": True,
+                    "signature": "",
+                    "is_external_maintenance": True,
+                    "supplier_id": self.supplier.pk,
+                    "maintenance_reference": "M-200",
+                },
+                format="json",
+            )
+        self.assertEqual(response.status_code, 201, response.data)
+        self.assertTrue(response.data["is_external_maintenance"])
+        self.assertEqual(response.data["supplier_name"], self.supplier.name)
+        self.assertEqual(response.data["maintenance_reference"], "M-200")
+        self.assertEqual(response.data["status"], LoanRequestStatus.PENDING)
+        self.assertTrue(response.data["receipt_url"])
+
+    def test_anonymous_cannot_create_maintenance_request(self):
+        self.client.force_authenticate(user=None)
+        response = self.client.post(
+            "/plugin/loan/api/public/requests/",
+            {
+                "requester_name": "Anonymous",
+                "requester_email": "anon@example.com",
+                "signature": TEST_SIGNATURE,
+                "responsibility_ack": True,
+                "lines": [{"part_id": self.part.pk, "quantity": 1}],
+                "is_external_maintenance": True,
+                "supplier_id": self.supplier.pk,
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("staff", str(response.data).lower())
+
+    def test_non_staff_user_cannot_create_maintenance_request(self):
+        self.client.force_authenticate(user=self.other)
+        response = self.client.post(
+            "/plugin/loan/api/requests/",
+            {
+                "lines": [{"part_id": self.part.pk, "quantity": 1}],
+                "purpose": "Should fail",
+                "responsibility_ack": True,
+                "is_external_maintenance": True,
+                "supplier_id": self.supplier.pk,
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, 403)
+
+    def test_request_form_shows_maintenance_option_to_staff_only(self):
+        with self._configured(), patch(
+            "inventree_loan.services.setup.is_maintenance_configured",
+            return_value=True,
+        ):
+            self.client.force_login(self.approver)
+            response = self.client.get("/plugin/loan/request/")
+            self.assertEqual(response.status_code, 200)
+            self.assertContains(response, "Maintenance dispatch")
+            self.assertContains(response, "is_external_maintenance")
+
+            self.client.logout()
+            response = self.client.get("/plugin/loan/request/")
+            self.assertEqual(response.status_code, 200)
+            self.assertNotContains(response, "Maintenance dispatch")
+
     def test_maintenance_handout_uses_supplier_and_maintenance_location(self):
         self._maintenance()
         self._approve()
