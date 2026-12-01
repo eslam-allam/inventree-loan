@@ -300,6 +300,15 @@ class InvenTreeLoanPlugin(
             "description": _("Leave blank to use Django's DEFAULT_FROM_EMAIL."),
             "default": "",
         },
+        "EMAIL_LINK_BASE": {
+            "name": _("Email link base URL"),
+            "description": _(
+                "Absolute base URL used in email links, for example "
+                "https://inventory.example.com. Leave blank to use the current "
+                "request host or InvenTree SITE_URL."
+            ),
+            "default": "",
+        },
         "LOAN_QR_PREFIX": {
             "name": _("Loan QR prefix"),
             "description": _("Optional text prefix accepted before the loan QR token."),

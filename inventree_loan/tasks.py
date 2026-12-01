@@ -61,3 +61,18 @@ def send_due_reminders() -> None:
                 notes="Due-soon reminder sent",
             )
             NotificationEntry.notify(key, loan.pk)
+
+def send_email_task(subject: str, body: str, from_email: str, recipient: str) -> None:
+    """Deliver one notification email from a background worker."""
+    from django.core.mail import send_mail
+
+    try:
+        send_mail(
+            subject,
+            body,
+            from_email,
+            [recipient],
+            fail_silently=True,
+        )
+    except Exception:  # pragma: no cover - email must never break a task
+        pass

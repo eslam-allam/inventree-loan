@@ -62,7 +62,9 @@ a role-aware interface for requesters and loan desk staff.
   CSV export.
 - Optional email notifications for submitted, partial/full approval, rejection,
   cancellation, ready for pickup, handout, partial return and returned events;
-  in-app notifications are always available for signed-in users.
+  in-app notifications are always available for signed-in users. Emails are
+  queued to the background worker and contain request/loan details, item lists
+  and absolute links.
 - Scheduled due-soon and overdue reminders.
 - CSV export for requests and loans.
 - Responsive, accessible interface with light and dark mode support.
@@ -503,6 +505,7 @@ The scanner accepts:
 | Hide borrower details from requesters | on | Privacy for scanned items |
 | Enable email | off | Send emails in addition to in-app notifications |
 | Email from address | — | Optional sender override |
+| Email link base URL | — | Absolute base URL for links in emails; falls back to the request host or InvenTree `SITE_URL` |
 | Loan QR prefix | `LOAN:` | Accepted prefix before QR token |
 | Catalog page size | 20 | Search result limit |
 

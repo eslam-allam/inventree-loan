@@ -1044,6 +1044,12 @@ class LoanAPIView(APIView):
 
     permission_classes = [IsAuthenticated]
 
+    def dispatch(self, request, *args, **kwargs):
+        from ..services.notifications import request_base_url
+
+        with request_base_url(request.build_absolute_uri("/")):
+            return super().dispatch(request, *args, **kwargs)
+
 
 class PublicCatalogCategoriesView(APIView):
     """Anonymous category browser for the public request page."""
@@ -1183,6 +1189,12 @@ class PublicRequestCreateView(APIView):
     throttle_classes = [AnonRateThrottle]
 
     def post(self, request):
+        from ..services.notifications import request_base_url
+
+        with request_base_url(request.build_absolute_uri("/")):
+            return self._post(request)
+
+    def _post(self, request):
         if not get_setting("ALLOW_ANONYMOUS_REQUESTS", True):
             raise PermissionDenied("Public loan requests are disabled")
         serializer = PublicRequestCreateSerializer(data=request.data)
