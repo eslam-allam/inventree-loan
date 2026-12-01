@@ -36,6 +36,7 @@ class RequestCreateSerializer(serializers.Serializer):
     maintenance_reference = serializers.CharField(
         required=False, allow_blank=True, default=""
     )
+    custom_fields = serializers.JSONField(required=False, default=dict)
 
 
 class PublicRequestCreateSerializer(RequestCreateSerializer):
@@ -46,7 +47,6 @@ class PublicRequestCreateSerializer(RequestCreateSerializer):
     signature = serializers.CharField(
         required=False, allow_blank=True, default=""
     )
-    custom_fields = serializers.JSONField(required=False, default=dict)
 
     def validate(self, attrs):
         """Enforce the configurable public form field requirements."""

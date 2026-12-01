@@ -618,6 +618,37 @@ class LoanAPIPermissionTests(InvenTreeAPITestCase):
         self.assertEqual(receipt.status_code, 200)
         self.assertContains(receipt, "CC-42")
 
+    def test_authenticated_staff_custom_fields_are_stored(self):
+        LoanRequestCustomField.objects.create(
+            key="department_code",
+            label="Department code",
+            field_type="text",
+            required=True,
+        )
+        self.client.force_authenticate(user=self.approver)
+        payload = {
+            "purpose": "Authenticated custom field test",
+            "responsibility_ack": True,
+            "signature": TEST_SIGNATURE,
+            "lines": [{"part_id": self.part.pk, "quantity": 1}],
+        }
+        missing = self.client.post(
+            "/plugin/loan/api/requests/", payload, format="json"
+        )
+        self.assertEqual(missing.status_code, 400)
+        self.assertIn("custom_fields", missing.data)
+
+        created = self.client.post(
+            "/plugin/loan/api/requests/",
+            {**payload, "custom_fields": {"department_code": "CEC-42"}},
+            format="json",
+        )
+        self.assertEqual(created.status_code, 201, created.data)
+        loan_request = LoanRequest.objects.get(reference=created.data["reference"])
+        self.assertEqual(
+            loan_request.custom_fields, {"department_code": "CEC-42"}
+        )
+
     def test_custom_field_crud_requires_admin(self):
         admin_user = get_user_model().objects.create_user(
             username="field-admin", password="field-admin"

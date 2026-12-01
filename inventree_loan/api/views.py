@@ -1339,6 +1339,7 @@ class RequestListCreateView(LoanAPIView):
                 ),
                 supplier_id=data.get("supplier_id"),
                 maintenance_reference=data.get("maintenance_reference", ""),
+                custom_fields=data.get("custom_fields", {}),
             )
         except DjangoValidationError as exc:
             raise ValidationError(_drf_error(exc)) from None
