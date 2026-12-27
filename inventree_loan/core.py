@@ -298,8 +298,13 @@ class InvenTreeLoanPlugin(
             "validator": bool,
         },
         "ENABLE_EMAIL": {
-            "name": _("Enable email notifications"),
-            "description": _("Send email in addition to in-app notifications."),
+            "name": _("Enable email delivery"),
+            "description": _(
+                "Required for all loan emails, including notification emails "
+                "and public-request verification codes. No loan emails are "
+                "sent while this is disabled. Also configure InvenTree's "
+                "email/SMTP settings."
+            ),
             "default": False,
             "validator": bool,
         },
@@ -501,7 +506,11 @@ class InvenTreeLoanPlugin(
 
     def get_admin_context(self) -> dict:
         """Context passed to the native plugin administration UI."""
-        from .config import get_native_management_url, get_public_request_url
+        from .config import (
+            email_enabled,
+            get_native_management_url,
+            get_public_request_url,
+        )
         from .services.setup import (
             get_loan_location,
             get_on_loan_status,
@@ -512,6 +521,7 @@ class InvenTreeLoanPlugin(
         status = get_on_loan_status()
         return {
             "setup_configured": is_configured(),
+            "email_enabled": email_enabled(),
             "loan_location": getattr(location, "pathstring", ""),
             "loan_location_id": getattr(location, "pk", None),
             "on_loan_status": getattr(status, "label", ""),

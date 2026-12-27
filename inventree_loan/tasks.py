@@ -64,6 +64,9 @@ def send_due_reminders() -> None:
 
 def send_email_task(subject: str, body: str, from_email: str, recipient: str) -> None:
     """Deliver one notification email from a background worker."""
+    if not get_setting("ENABLE_EMAIL", False):
+        return
+
     from django.core.mail import send_mail
 
     try:

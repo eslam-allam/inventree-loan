@@ -64,7 +64,9 @@ a role-aware interface for requesters and loan desk staff.
   cancellation, ready for pickup, handout, partial return and returned events;
   in-app notifications are always available for signed-in users. Emails are
   queued to the background worker and contain request/loan details, item lists
-  and absolute links.
+  and absolute links. **Enable email delivery** is the single gate for all
+  loan emails: when it is off, no notifications or verification codes are sent
+  (configure InvenTree's email/SMTP settings as well).
 - Scheduled due-soon and overdue reminders.
 - CSV export for requests and loans.
 - Responsive, accessible interface with light and dark mode support.
@@ -513,7 +515,7 @@ The scanner accepts:
 | Require core stock permission | off | Also check InvenTree stock change permission |
 | Lock loaned stock items | on | Block core edits/moves/allocations |
 | Hide borrower details from requesters | on | Privacy for scanned items |
-| Enable email | off | Send emails in addition to in-app notifications |
+| Enable email delivery | off | Gate for all loan emails, including notifications and verification codes; also configure InvenTree email/SMTP |
 | Email from address | — | Optional sender override |
 | Email link base URL | — | Absolute base URL for links in emails; falls back to the request host or InvenTree `SITE_URL` |
 | Loan QR prefix | `LOAN:` | Accepted prefix before QR token |

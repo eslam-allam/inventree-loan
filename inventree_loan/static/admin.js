@@ -4629,6 +4629,7 @@ function PluginSettingsPage({ context }) {
     const [tab, setTab] = useState('setup');
     const managementUrl =
         context.context?.management_url || '/web/plugin/loan/management';
+    const emailEnabled = context.context?.email_enabled;
     return h(
         M.Stack,
         { gap: 'md' },
@@ -4652,6 +4653,13 @@ function PluginSettingsPage({ context }) {
                 h(M.Anchor, { href: managementUrl }, 'Open loan desk')
             )
         ),
+        emailEnabled === false
+            ? h(
+                  M.Alert,
+                  { color: 'yellow', title: 'Email delivery is disabled' },
+                  'No loan emails will be sent, including notifications and public request verification codes. Enable "Enable email delivery" and configure InvenTree email/SMTP settings first.'
+              )
+            : null,
         h(
             M.Tabs,
             { value: tab, onChange: setTab, keepMounted: false },

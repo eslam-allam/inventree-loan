@@ -151,6 +151,11 @@ def set_setting(key: str, value: Any) -> None:
         plugin.set_setting(key, value)
 
 
+def email_enabled() -> bool:
+    """Return True when all loan email delivery is enabled."""
+    return bool(get_setting("ENABLE_EMAIL", False))
+
+
 def require_responsible_approval() -> bool:
     """Return True when part responsible-owner approval is enabled."""
     return bool(get_setting("REQUIRE_RESPONSIBLE_APPROVAL", False))

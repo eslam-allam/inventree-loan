@@ -143,7 +143,10 @@ class NotificationEmailTests(InvenTreeTestCase):
         offload.assert_not_called()
 
     def test_email_task_delivers_mail(self):
-        with patch("django.core.mail.send_mail") as smtp:
+        with patch(
+            "inventree_loan.tasks.get_setting",
+            side_effect=email_settings(enabled=True),
+        ), patch("django.core.mail.send_mail") as smtp:
             send_email_task(
                 "Subject",
                 "Body",
@@ -154,6 +157,19 @@ class NotificationEmailTests(InvenTreeTestCase):
         self.assertEqual(smtp.call_args.args[0], "Subject")
         self.assertEqual(smtp.call_args.args[1], "Body")
         self.assertEqual(smtp.call_args.args[3], ["to@example.test"])
+
+    def test_email_task_does_not_deliver_when_disabled(self):
+        with patch(
+            "inventree_loan.tasks.get_setting",
+            side_effect=email_settings(enabled=False),
+        ), patch("django.core.mail.send_mail") as smtp:
+            send_email_task(
+                "Subject",
+                "Body",
+                "from@example.test",
+                "to@example.test",
+            )
+        smtp.assert_not_called()
 
     def test_manager_email_for_anonymous_request_uses_native_link(self):
         expected = (
