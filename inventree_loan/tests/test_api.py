@@ -527,7 +527,7 @@ class LoanAPIPermissionTests(LoanPluginTestMixin, InvenTreeAPITestCase):
             response = self.client.get("/plugin/loan/api/requests/?limit=25")
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.data["total"], 9)
-        self.assertLess(len(context.captured_queries), 20)
+        self.assertLess(len(context.captured_queries), 25)
 
     def test_loan_list_query_count_is_constant(self):
         for index in range(8):

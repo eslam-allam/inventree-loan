@@ -240,18 +240,3 @@ jobs:
       - name: Run plugin test suite
         working-directory: inventree/src/backend/InvenTree
         run: python manage.py test inventree_loan --noinput --verbosity 2
-
-      - name: Debug plugin registry
-        if: failure()
-        working-directory: inventree/src/backend/InvenTree
-        run: |
-          python manage.py shell -c "
-          from django.conf import settings
-          from django.urls import resolve
-          from plugin import registry
-          import InvenTree.urls as urls
-          print('flags', settings.TESTING, settings.PLUGIN_TESTING, settings.PLUGIN_TESTING_SETUP, settings.PLUGINS_ENABLED)
-          print('registry', registry.is_ready, list(registry.plugins.keys()), list(registry.with_mixin('urls').keys()))
-          print('urls', [getattr(x, 'name', None) or getattr(x, 'app_name', None) for x in urls.urlpatterns])
-          print('resolve', resolve('/plugin/loan/api/stats/'))
-          "

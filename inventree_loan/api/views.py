@@ -1,4 +1,4 @@
-"""JSON API for the loan plugin."""
+﻿"""JSON API for the loan plugin."""
 
 from __future__ import annotations
 
@@ -31,7 +31,6 @@ from rest_framework import status
 from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
-from rest_framework.throttling import AnonRateThrottle
 from rest_framework.views import APIView
 
 from ..config import (
@@ -119,6 +118,7 @@ from ..services.setup import (
     get_on_loan_status,
     is_configured,
 )
+from ..throttling import LoanAnonRateThrottle
 from .serializers import (
     ApproveSerializer,
     AvailabilitySerializer,
@@ -1243,7 +1243,7 @@ class PublicRequestCreateView(APIView):
 
     permission_classes = [AllowAny]
     authentication_classes = []
-    throttle_classes = [AnonRateThrottle]
+    throttle_classes = [LoanAnonRateThrottle]
 
     def post(self, request):
         from ..services.notifications import request_base_url
@@ -1290,7 +1290,7 @@ class PublicRequestVerifyView(APIView):
 
     permission_classes = [AllowAny]
     authentication_classes = []
-    throttle_classes = [AnonRateThrottle]
+    throttle_classes = [LoanAnonRateThrottle]
 
     def post(self, request):
         from ..services.notifications import request_base_url
@@ -1321,7 +1321,7 @@ class PublicRequestVerificationResendView(APIView):
 
     permission_classes = [AllowAny]
     authentication_classes = []
-    throttle_classes = [AnonRateThrottle]
+    throttle_classes = [LoanAnonRateThrottle]
 
     def post(self, request):
         if not get_setting("ALLOW_ANONYMOUS_REQUESTS", True):
@@ -1372,7 +1372,7 @@ class PublicRequestLookupView(APIView):
 
     permission_classes = [AllowAny]
     authentication_classes = []
-    throttle_classes = [AnonRateThrottle]
+    throttle_classes = [LoanAnonRateThrottle]
 
     def post(self, request):
         serializer = PublicRequestLookupSerializer(data=request.data)

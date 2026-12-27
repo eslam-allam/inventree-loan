@@ -279,6 +279,7 @@ class MaintenanceDispatchTests(LoanPluginTestMixin, InvenTreeAPITestCase):
                 {
                     "lines": [{"part_id": self.part.pk, "quantity": 1}],
                     "purpose": "Send for supplier maintenance",
+                    "requester_email": "maintenance-requester@example.test",
                     "responsibility_ack": True,
                     "signature": "",
                     "is_external_maintenance": True,
