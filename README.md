@@ -582,7 +582,20 @@ pytest inventree_loan
 The tests expect the plugin app to be enabled, as InvenTree's test runner enables
 installed plugins. Tests cover role hierarchy, request visibility, approval
 permissions, automatic/manual allocation, public availability limits,
-serialized stock rules, checkout, partial returns, and status restoration.
+serialized stock rules, checkout, partial returns, and status restoration. CI
+runs the full suite against the exact InvenTree tags resolved from
+`MIN_VERSION` and `MAX_VERSION`, along with Django checks, fresh migrations,
+full lint, JavaScript syntax checks, and browser tests.
+
+Run the Playwright browser tests locally:
+
+```bash
+cd e2e
+npm ci
+npm run build
+npx playwright install chromium
+npm test
+```
 
 ## Packaging
 

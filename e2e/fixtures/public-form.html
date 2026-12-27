@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <title>Public request verification E2E fixture</title>
+    </head>
+    <body>
+        <div
+            data-public-request
+            data-require-ack="false"
+            data-require-signature="false"
+            data-email-enabled="true"
+            data-require-email-verification="true"
+        >
+            <header>
+                <button type="button" data-open-basket>
+                    Request <span data-cart-count>0</span>
+                </button>
+            </header>
+
+            <div>
+                <h2 data-public-heading>All items</h2>
+                <span data-public-result-count></span>
+                <label>
+                    <span>Search catalogue</span>
+                    <input id="catalog-search" type="search" data-public-search />
+                </label>
+                <form data-request-scan-form>
+                    <input type="text" data-request-scan />
+                </form>
+                <div data-request-scan-result></div>
+                <table>
+                    <tbody data-public-results></tbody>
+                </table>
+                <footer>
+                    <span data-public-page-info></span>
+                    <nav data-public-pager></nav>
+                </footer>
+            </div>
+
+            <dialog data-basket-dialog>
+                <h2>Your request</h2>
+                <button type="button" data-close-basket>Close</button>
+                <div data-cart-empty>No items selected.</div>
+                <div data-cart-wrap hidden>
+                    <table>
+                        <tbody data-cart-body></tbody>
+                    </table>
+                </div>
+                <footer>
+                    <span>Total quantity <strong data-cart-total>0</strong></span>
+                    <button type="button" data-scroll-to-details>Continue</button>
+                </footer>
+            </dialog>
+
+            <section id="request-details">
+                <div class="loan-form-error" role="alert" data-request-error hidden></div>
+
+                <div>
+                    <label for="requester_name">Full name</label>
+                    <input id="requester_name" type="text" autocomplete="name" />
+                </div>
+                <div>
+                    <label for="requester_email">Email</label>
+                    <input id="requester_email" type="email" autocomplete="email" />
+                </div>
+                <div>
+                    <label for="needed_by">Pickup date</label>
+                    <input id="needed_by" type="date" />
+                </div>
+                <div>
+                    <label for="return_by">Return by</label>
+                    <input id="return_by" type="date" />
+                </div>
+                <div>
+                    <label for="purpose">Purpose</label>
+                    <input id="purpose" type="text" />
+                </div>
+                <div>
+                    <label for="notes">Additional notes</label>
+                    <textarea id="notes"></textarea>
+                </div>
+                <label>
+                    <input id="responsibility_ack" type="checkbox" />
+                    Responsibility acknowledgement
+                </label>
+
+                <div class="loan-success" role="status" data-request-success hidden></div>
+
+                <div data-verification-panel hidden>
+                    <h3>Confirm your email</h3>
+                    <p data-verification-message></p>
+                    <label for="verification_code">Verification code</label>
+                    <input
+                        id="verification_code"
+                        type="text"
+                        inputmode="numeric"
+                        maxlength="6"
+                        autocomplete="one-time-code"
+                    />
+                    <div class="loan-form-error" role="alert" data-verification-error hidden></div>
+                    <button type="button" data-verification-submit>Verify and send request</button>
+                    <button type="button" data-verification-resend>Resend code</button>
+                    <button type="button" data-verification-restart>Edit request</button>
+                </div>
+
+                <button type="button" data-request-submit>Send request</button>
+            </section>
+        </div>
+
+        <dialog data-part-dialog>
+            <div data-part-dialog-content></div>
+        </dialog>
+
+        <script>
+            window.LOAN = {
+                page: "request-new",
+                csrf: "",
+                user: {
+                    id: null,
+                    name: "",
+                    email: "",
+                    authenticated: false,
+                    isManager: false,
+                    isDesk: false,
+                    isAdmin: false,
+                    accountRequestAllowed: false
+                },
+                publicMode: true,
+                categories: [],
+                api: {
+                    catalog: "/plugin/loan/api/catalog/",
+                    categories: "/plugin/loan/api/public/catalog/categories/",
+                    publicCatalog: "/plugin/loan/api/public/catalog/",
+                    publicPart: "/plugin/loan/api/public/part-image/0/",
+                    publicRequests: "/plugin/loan/api/public/requests/",
+                    publicRequestVerify: "/plugin/loan/api/public/requests/verify/",
+                    publicRequestVerifyResend:
+                        "/plugin/loan/api/public/requests/verify/resend/",
+                    publicScan: "/plugin/loan/api/public/scan/",
+                    requests: "/plugin/loan/api/requests/",
+                    loans: "/plugin/loan/api/loans/",
+                    checkout: "/plugin/loan/api/checkout/",
+                    scan: "/plugin/loan/api/scan/",
+                    stats: "/plugin/loan/api/stats/",
+                    userSearch: "/plugin/loan/api/user-search/",
+                    staff: "/plugin/loan/api/staff/"
+                },
+                urls: {
+                    dashboard: "/plugin/loan/",
+                    requests: "/plugin/loan/requests/",
+                    requestNew: "/plugin/loan/request/",
+                    requestDetail: "/plugin/loan/requests/",
+                    loans: "/plugin/loan/loans/",
+                    loanDetail: "/plugin/loan/loans/",
+                    checkout: "/plugin/loan/checkout/",
+                    returnPage: "/plugin/loan/return/",
+                    receipt: "/plugin/loan/loans/"
+                }
+            };
+        </script>
+        <script src="/assets/loan.js"></script>
+    </body>
+</html>

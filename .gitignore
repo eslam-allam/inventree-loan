@@ -13,3 +13,6 @@ htmlcov/
 db.sqlite3
 *.log
 node_modules/
+
+test-results/
+playwright-report/

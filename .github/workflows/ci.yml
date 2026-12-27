@@ -151,6 +151,37 @@ jobs:
           node --check inventree_loan/static/loan.js
           node --check inventree_loan/static/admin.js
 
+  e2e:
+    name: Browser E2E
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out plugin
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+
+      - name: Set up Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+
+      - name: Install E2E dependencies
+        working-directory: e2e
+        run: npm ci --no-audit --no-fund
+
+      - name: Build E2E harness
+        working-directory: e2e
+        run: node build.mjs
+
+      - name: Install Playwright Chromium
+        working-directory: e2e
+        run: npx playwright install --with-deps chromium
+
+      - name: Run browser tests
+        working-directory: e2e
+        run: npx playwright test
+
   test:
     name: InvenTree ${{ matrix.label }} (${{ matrix.inventree_version }})
     needs: resolve
