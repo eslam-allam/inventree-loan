@@ -349,6 +349,8 @@ also flag an existing request later from the request detail page.
 - Ready-for-pickup and handout stay blocked until Facilities approves.
 - Changing the supplier or maintenance details resets Facilities approval.
 - The supplier is shown as the recipient on the loan, receipts and pickup label.
+  Notification emails for a maintenance dispatch go to the staff requester; the
+  supplier email is display-only.
 - The supplier representative must sign on handout.
 - Return restores the stock's original location and status.
 

@@ -887,6 +887,17 @@ class Loan(LoanBaseModel):
         return ""
 
     @property
+    def notification_email(self) -> str:
+        """Email address used for loan notifications.
+
+        External maintenance loans keep the supplier as the displayed
+        recipient, but all notifications go to the staff requester.
+        """
+        if self.request_id and self.request.is_external_maintenance:
+            return self.request.requester_email_display
+        return self.borrower_email_display
+
+    @property
     def borrower_phone_display(self) -> str:
         """Phone number for the borrower."""
         if self.borrower_phone:

@@ -119,6 +119,11 @@ def update_maintenance_dispatch(
     if hasattr(request, "loan"):
         raise ValidationError(_("This request has already been handed out"))
 
+    if enabled and not request.requester_email_display:
+        raise ValidationError(
+            _("The requester needs an email address for maintenance notifications")
+        )
+
     from company.models import Company
 
     supplier = None

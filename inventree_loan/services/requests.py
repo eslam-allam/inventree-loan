@@ -778,6 +778,15 @@ def create_request(
         )
         requester_email = (requester_email or "").strip() or user.email
 
+    if staff_dispatch and not requester_email:
+        raise ValidationError(
+            {
+                "requester_email": _(
+                    "Enter an email address for maintenance notifications"
+                )
+            }
+        )
+
     if get_setting("REQUIRE_RESPONSIBILITY_ACK", True) and not responsibility_ack:
         raise ValidationError(
             {"responsibility_ack": _("Please acknowledge the loan responsibility statement")}

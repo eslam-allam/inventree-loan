@@ -696,7 +696,7 @@ def notify_loan_issued(loan):
     link = loan_link(loan)
     notify_user(loan.borrower, name, message, target=loan, link=link)
     send_email_address(
-        loan.borrower_email_display, name, message, loan=loan, link=link
+        loan.notification_email, name, message, loan=loan, link=link
     )
 
 
@@ -707,7 +707,7 @@ def notify_loan_returned(loan):
     link = loan_link(loan)
     notify_user(loan.borrower, name, message, target=loan, link=link)
     send_email_address(
-        loan.borrower_email_display, name, message, loan=loan, link=link
+        loan.notification_email, name, message, loan=loan, link=link
     )
 
 
@@ -721,7 +721,7 @@ def notify_loan_partially_returned(loan):
     link = loan_link(loan)
     notify_user(loan.borrower, name, message, target=loan, link=link)
     send_email_address(
-        loan.borrower_email_display, name, message, loan=loan, link=link
+        loan.notification_email, name, message, loan=loan, link=link
     )
 
 
@@ -732,7 +732,7 @@ def notify_loan_renewed(loan):
     link = loan_link(loan)
     notify_user(loan.borrower, name, message, target=loan, link=link)
     send_email_address(
-        loan.borrower_email_display, name, message, loan=loan, link=link
+        loan.notification_email, name, message, loan=loan, link=link
     )
 
 
@@ -747,7 +747,7 @@ def notify_loan_reminder(loan, overdue: bool = False):
     link = loan_link(loan)
     notify_user(loan.borrower, name, message, target=loan, link=link)
     send_email_address(
-        loan.borrower_email_display, name, message, loan=loan, link=link
+        loan.notification_email, name, message, loan=loan, link=link
     )
 
 
@@ -760,7 +760,7 @@ def notify_item_lost(loan_item):
     borrower_link = loan_link(loan)
     notify_user(loan.borrower, name, message, target=loan, link=borrower_link)
     send_email_address(
-        loan.borrower_email_display,
+        loan.notification_email,
         name,
         message,
         loan=loan,

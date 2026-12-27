@@ -1,23 +1,30 @@
 """Notification email tests."""
 
+from datetime import timedelta
 from decimal import Decimal
 from unittest.mock import patch
 
 from common.models import NotificationMessage
+from company.models import Company
 from django.contrib.auth import get_user_model
 from django.contrib.contenttypes.models import ContentType
+from django.utils import timezone
 from InvenTree.unit_test import InvenTreeAPITestCase, InvenTreeTestCase
 from part.models import Part, PartCategory
 from users.models import Owner
 
 from inventree_loan.models import (
+    Loan,
     LoanRequest,
     LoanRequestLine,
+    LoanRequestStatus,
     LoanStaff,
     LoanStaffRole,
+    LoanStatus,
 )
 from inventree_loan.services.notifications import (
     notify_facilities_complete,
+    notify_loan_issued,
     notify_request_decided,
     notify_request_submitted,
     notify_responsible_requested,
@@ -225,6 +232,52 @@ class NotificationEmailTests(InvenTreeTestCase):
         body = offload.call_args.args[2]
         self.assertIn(expected, body)
         self.assertNotIn("/plugin/loan/track/", body)
+
+    def test_maintenance_loan_notifications_use_requester_email(self):
+        staff = get_user_model().objects.create_user(
+            username="maintenance-notify-staff",
+            email="maintenance-staff@example.test",
+            password="password",
+        )
+        supplier = Company.objects.create(
+            name="Notification Supplier",
+            is_supplier=True,
+            email="supplier@example.test",
+        )
+        request = LoanRequest.objects.create(
+            requester=staff,
+            requester_name="Maintenance Staff",
+            requester_email="maintenance-staff@example.test",
+            is_external_maintenance=True,
+            supplier=supplier,
+            status=LoanRequestStatus.APPROVED,
+            purpose="Maintenance notification testing",
+            responsibility_ack=True,
+        )
+        loan = Loan.objects.create(
+            request=request,
+            borrower=staff,
+            borrower_name=supplier.name,
+            borrower_email=supplier.email,
+            issued_by=staff,
+            issued_at=timezone.now(),
+            due_at=timezone.now() + timedelta(days=7),
+            status=LoanStatus.ACTIVE,
+        )
+
+        self.assertEqual(loan.borrower_email_display, supplier.email)
+        self.assertEqual(loan.notification_email, staff.email)
+
+        with patch(
+            "inventree_loan.services.notifications.get_setting",
+            side_effect=email_settings(),
+        ), patch("InvenTree.tasks.offload_task") as offload:
+            with self.captureOnCommitCallbacks(execute=True):
+                notify_loan_issued(loan)
+
+        recipients = [call.args[4] for call in offload.call_args_list]
+        self.assertEqual(recipients, [staff.email])
+        self.assertNotIn(supplier.email, recipients)
 
     def test_facilities_complete_splits_links_and_dedupes(self):
         self.anon_request.is_external_maintenance = True
