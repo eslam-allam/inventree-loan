@@ -7,6 +7,7 @@ from unittest.mock import patch
 from common.models import NotificationMessage
 from company.models import Company
 from django.contrib.auth import get_user_model
+from django.contrib.auth.models import Group
 from django.contrib.contenttypes.models import ContentType
 from django.utils import timezone
 from InvenTree.unit_test import InvenTreeAPITestCase, InvenTreeTestCase
@@ -24,6 +25,7 @@ from inventree_loan.models import (
 )
 from inventree_loan.services.notifications import (
     notify_facilities_complete,
+    notify_facilities_requested,
     notify_loan_issued,
     notify_request_decided,
     notify_request_submitted,
@@ -218,7 +220,9 @@ class NotificationEmailTests(InvenTreeTestCase):
         line.approved_quantity = Decimal("1")
         line.save(update_fields=["responsible_owner", "approved_quantity"])
 
-        expected = f"{BASE_URL}/plugin/loan/requests/{self.anon_request.pk}/"
+        expected = (
+            f"{BASE_URL}/plugin/loan/requests/{self.anon_request.pk}/?action=owner"
+        )
         with patch(
             "inventree_loan.services.notifications.get_setting",
             side_effect=email_settings(),
@@ -234,6 +238,53 @@ class NotificationEmailTests(InvenTreeTestCase):
         body = offload.call_args.args[2]
         self.assertIn(expected, body)
         self.assertNotIn("/plugin/loan/track/", body)
+
+    def test_facilities_request_email_deep_links_to_facilities_panel(self):
+        group = Group.objects.create(name="Facilities Link")
+        facilities_user = get_user_model().objects.create_user(
+            username="facilities-link",
+            email="facilities@example.test",
+            password="password",
+        )
+        facilities_user.groups.add(group)
+        supplier = Company.objects.create(
+            name="Facilities Link Supplier", is_supplier=True
+        )
+        request = LoanRequest.objects.create(
+            requester=self.user,
+            purpose="Facilities link testing",
+            responsibility_ack=True,
+            is_external_maintenance=True,
+            supplier=supplier,
+            status=LoanRequestStatus.FACILITIES_APPROVAL,
+            require_facilities_approval=True,
+        )
+        expected = (
+            f"{BASE_URL}/plugin/loan/requests/{request.pk}/?action=facilities"
+        )
+
+        def facilities_setting(key, default=None):
+            if key == "FACILITIES_GROUP":
+                return group
+            return default
+
+        with patch(
+            "inventree_loan.config.get_setting",
+            side_effect=facilities_setting,
+        ), patch(
+            "inventree_loan.services.notifications.get_setting",
+            side_effect=email_settings(),
+        ), patch("InvenTree.tasks.offload_task") as offload:
+            with self.captureOnCommitCallbacks(execute=True):
+                notify_facilities_requested(request)
+
+        message = NotificationMessage.objects.filter(
+            user=facilities_user, category="loan"
+        ).latest("pk")
+        self.assertEqual(message.link, expected)
+        self.assertEqual(offload.call_count, 1)
+        self.assertEqual(offload.call_args.args[4], facilities_user.email)
+        self.assertIn(expected, offload.call_args.args[2])
 
     def test_maintenance_loan_notifications_use_requester_email(self):
         staff = get_user_model().objects.create_user(
@@ -331,6 +382,22 @@ class RequestLinkRedirectTests(InvenTreeAPITestCase):
         self.assertTrue(
             response.url.endswith(
                 f"/web/plugin/loan/requests/{request.pk}?approve=1"
+            )
+        )
+
+    def test_request_detail_preserves_action_query(self):
+        request = LoanRequest.objects.create(
+            requester=self.user,
+            purpose="Redirect action testing",
+            responsibility_ack=True,
+        )
+        response = self.client.get(
+            f"/plugin/loan/requests/{request.pk}/?action=owner"
+        )
+        self.assertEqual(response.status_code, 302)
+        self.assertTrue(
+            response.url.endswith(
+                f"/web/plugin/loan/requests/{request.pk}?action=owner"
             )
         )
 

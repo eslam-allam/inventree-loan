@@ -147,6 +147,34 @@ class MaintenanceDispatchTests(InvenTreeAPITestCase):
         self.request.refresh_from_db()
         return response
 
+    def test_needs_my_approval_filter_and_stats(self):
+        self._maintenance()
+        self._approve()
+        self.client.force_authenticate(user=self.approver)
+        self._allocate()
+
+        self.client.force_authenticate(user=self.facilities_user)
+        response = self.client.get(
+            "/plugin/loan/api/requests/?approval=needs_me"
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["total"], 1)
+        self.assertEqual(response.data["results"][0]["pk"], self.request.pk)
+        stats = self.client.get("/plugin/loan/api/stats/")
+        self.assertEqual(stats.data["needs_my_approval_requests"], 1)
+
+        self.client.force_authenticate(user=self.other)
+        other = self.client.get("/plugin/loan/api/requests/?approval=needs_me")
+        self.assertEqual(other.data["total"], 0)
+
+        approved = self._facilities_approve()
+        self.assertEqual(approved.status_code, 200, approved.data)
+        self.client.force_authenticate(user=self.facilities_user)
+        after = self.client.get("/plugin/loan/api/requests/?approval=needs_me")
+        self.assertEqual(after.data["total"], 0)
+        stats = self.client.get("/plugin/loan/api/stats/")
+        self.assertEqual(stats.data["needs_my_approval_requests"], 0)
+
     def test_maintenance_request_waits_for_facilities(self):
         response = self._maintenance()
         self.assertEqual(response.status_code, 200, response.data)

@@ -311,20 +311,27 @@ def _public_request_link(request) -> str:
     return _absolute_url(path)
 
 
-def staff_request_link(request, *, approve: bool = False) -> str:
+def staff_request_link(
+    request, *, approve: bool = False, action: str = ""
+) -> str:
     """Link to the native request page for loan staff, owners and approvers.
 
     Always uses the authenticated/native request detail page, even when the
     request was submitted anonymously.  The redirect view preserves the query
-    string so ``approve=1`` reaches the React page and can open the approval
-    dialog automatically.
+    string so ``approve=1`` opens the approval dialog and ``action=owner`` or
+    ``action=facilities`` focuses and highlights the relevant approval panel.
     """
     try:
         path = reverse("plugin:loan:request_detail", args=[request.pk])
     except Exception:  # pragma: no cover
         return ""
+    params = []
     if approve:
-        path = f"{path}?approve=1"
+        params.append("approve=1")
+    if action in {"owner", "facilities"}:
+        params.append(f"action={action}")
+    if params:
+        path = f"{path}?{'&'.join(params)}"
     return _absolute_url(path)
 
 
@@ -460,7 +467,7 @@ def notify_responsible_requested(request, lines):
     """Notify responsible owners about approved lines waiting for them."""
     from .responsible import owner_users, part_approval_required
 
-    link = staff_request_link(request)
+    link = staff_request_link(request, action="owner")
     grouped: dict[int, dict] = {}
     missing_owners = set()
 
@@ -508,7 +515,7 @@ def notify_stock_owners_requested(request, allocations):
     """Notify stock owners about allocated items waiting for approval."""
     from .responsible import owner_users, stock_approval_required
 
-    link = staff_request_link(request)
+    link = staff_request_link(request, action="owner")
     grouped: dict[int, dict] = {}
     missing_owners = set()
 
@@ -576,7 +583,7 @@ def notify_facilities_requested(request):
     message = (
         f"External maintenance dispatch to {supplier} is ready for facilities approval."
     )
-    link = staff_request_link(request)
+    link = staff_request_link(request, action="facilities")
     users = _unique_users(facilities_group_users())
     if users:
         notify_users(users, name, message, target=request, link=link)

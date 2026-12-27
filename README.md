@@ -333,6 +333,9 @@ quantities and the stock has been allocated.
   must approve or the stock owner replaces the part owner for that line.
 - Group owners are satisfied by any active member of the group.
 - A line must be fully allocated before either owner can approve it.
+- Owner and Facilities approval emails link directly to the relevant approval
+  panel on the request page, and the Requests list shows a **Needs my approval**
+  filter/count for owners and Facilities members.
 - Approval requirements and the owner policy are captured on each request when
   it is created. Changing these settings affects new requests only; in-flight
   requests keep the gates they started with and cannot deadlock.

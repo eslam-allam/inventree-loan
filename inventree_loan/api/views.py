@@ -272,7 +272,41 @@ def _request_list_queryset(user):
     )
 
 
-def _filter_request_list(queryset, params):
+def _needs_my_approval_filter(user) -> Q:
+    """Return the filter for requests with a pending approval for this user."""
+    condition = Q(pk__in=[])
+    if user is None or not getattr(user, "is_authenticated", False):
+        return condition
+
+    owner_ids = responsible_owner_ids_for_user(user)
+    if owner_ids:
+        condition |= Q(
+            status="responsible_approval",
+            require_responsible_approval=True,
+            lines__responsible_owner_id__in=owner_ids,
+            lines__approved_quantity__gt=0,
+            lines__responsible_approved_at__isnull=True,
+        )
+        condition |= Q(
+            status="responsible_approval",
+            require_stock_owner_approval=True,
+            lines__approved_quantity__gt=0,
+            lines__allocations__stock_owner_id__in=owner_ids,
+            lines__allocations__quantity__gt=0,
+            lines__allocations__stock_owner_approved_at__isnull=True,
+        )
+    if user_can_approve_facilities(user):
+        condition |= Q(
+            status="facilities_approval",
+            require_facilities_approval=True,
+            is_external_maintenance=True,
+            supplier__isnull=False,
+            facilities_approved_at__isnull=True,
+        )
+    return condition
+
+
+def _filter_request_list(queryset, params, user=None):
     search = params.get("search", "").strip()
     if search:
         queryset = queryset.filter(
@@ -319,6 +353,8 @@ def _filter_request_list(queryset, params):
             queryset = queryset.filter(
                 allocated_quantity_annotated__lt=F("total_quantity_annotated")
             )
+    if params.get("approval", "").strip() == "needs_me":
+        queryset = queryset.filter(_needs_my_approval_filter(user)).distinct()
     return queryset
 
 
@@ -1393,6 +1429,7 @@ class RequestListCreateView(LoanAPIView):
             _filter_request_list(
                 _request_list_queryset(request.user),
                 request.GET,
+                request.user,
             ),
             request.GET,
         )
@@ -1933,6 +1970,11 @@ class StatsView(LoanAPIView):
             "facilities_approval_requests": visible_requests_qs.filter(
                 status="facilities_approval"
             ).count(),
+            "needs_my_approval_requests": visible_requests_qs.filter(
+                _needs_my_approval_filter(request.user)
+            )
+            .distinct()
+            .count(),
             "approved_requests": visible_requests_qs.filter(status="approved").count(),
             "partially_approved_requests": visible_requests_qs.filter(
                 status="partially_approved"
@@ -2263,7 +2305,7 @@ class ExportRequestsView(LoanAPIView):
         ])
         queryset = _request_sort(
             _filter_request_list(
-                _request_list_queryset(request.user), request.GET
+                _request_list_queryset(request.user), request.GET, request.user
             ),
             request.GET,
         )[:5000]

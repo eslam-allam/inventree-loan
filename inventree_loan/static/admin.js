@@ -716,6 +716,13 @@ function RequestDetailPage({ context, requestId }) {
     const approvalRequested = useRef(
         new URLSearchParams(window.location.search).get('approve') === '1'
     );
+    const requestedAction = useRef(
+        new URLSearchParams(window.location.search).get('action')
+    );
+    const facilitiesPanelRef = useRef(null);
+    const ownerPanelRef = useRef(null);
+    const actionHighlightTimer = useRef(null);
+    const [highlightAction, setHighlightAction] = useState('');
 
     useEffect(() => {
         let active = true;
@@ -741,6 +748,48 @@ function RequestDetailPage({ context, requestId }) {
         url.searchParams.delete('approve');
         window.history.replaceState({}, '', url);
     }, [detail]);
+
+    useEffect(() => {
+        if (!detail || !requestedAction.current) return;
+        const action = requestedAction.current;
+        requestedAction.current = null;
+        const url = new URL(window.location.href);
+        url.searchParams.delete('action');
+        window.history.replaceState({}, '', url);
+        if (!['owner', 'facilities'].includes(action)) return;
+        const panel =
+            action === 'owner'
+                ? ownerPanelRef.current
+                : facilitiesPanelRef.current;
+        if (!panel) return;
+        setHighlightAction(action);
+        panel.scrollIntoView({
+            behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches
+                ? 'auto'
+                : 'smooth',
+            block: 'start'
+        });
+        window.setTimeout(() => {
+            const control = panel.querySelector('[data-action-focus="true"]');
+            (control || panel).focus?.();
+        }, 350);
+        if (actionHighlightTimer.current) {
+            window.clearTimeout(actionHighlightTimer.current);
+        }
+        actionHighlightTimer.current = window.setTimeout(
+            () => setHighlightAction(''),
+            4000
+        );
+    }, [detail]);
+
+    useEffect(
+        () => () => {
+            if (actionHighlightTimer.current) {
+                window.clearTimeout(actionHighlightTimer.current);
+            }
+        },
+        []
+    );
 
     const reload = () => setReloadKey((value) => value + 1);
 
@@ -1346,7 +1395,20 @@ function RequestDetailPage({ context, requestId }) {
         detail.is_external_maintenance || detail.can_edit_maintenance
             ? h(
                   M.Paper,
-                  { withBorder: true, p: 'md' },
+                  {
+                      withBorder: true,
+                      p: 'md',
+                      ref: facilitiesPanelRef,
+                      tabIndex: -1,
+                      style:
+                          highlightAction === 'facilities'
+                              ? {
+                                    outline:
+                                        '2px solid var(--mantine-color-grape-5)',
+                                    outlineOffset: 2
+                                }
+                              : undefined
+                  },
                   h(
                       M.Group,
                       { justify: 'space-between', align: 'flex-start', wrap: 'wrap' },
@@ -1387,7 +1449,8 @@ function RequestDetailPage({ context, requestId }) {
                                         size: 'xs',
                                         color: 'grape',
                                         loading: facilitiesBusy,
-                                        onClick: approveFacilities
+                                        onClick: approveFacilities,
+                                        'data-action-focus': 'true'
                                     },
                                     'Approve dispatch'
                                 )
@@ -1410,7 +1473,20 @@ function RequestDetailPage({ context, requestId }) {
         detail.responsible_approval_required
             ? h(
                   M.Paper,
-                  { withBorder: true, p: 'md' },
+                  {
+                      withBorder: true,
+                      p: 'md',
+                      ref: ownerPanelRef,
+                      tabIndex: -1,
+                      style:
+                          highlightAction === 'owner'
+                              ? {
+                                    outline:
+                                        '2px solid var(--mantine-color-orange-5)',
+                                    outlineOffset: 2
+                                }
+                              : undefined
+                  },
                   h(
                       M.Group,
                       { justify: 'space-between', align: 'flex-start', wrap: 'wrap' },
@@ -1437,6 +1513,7 @@ function RequestDetailPage({ context, requestId }) {
                                 {
                                     size: 'xs',
                                     loading: Boolean(responsibleBusy),
+                                    'data-action-focus': 'true',
                                     onClick: () =>
                                         approveResponsible({
                                             lineIds: detail.lines
@@ -1929,11 +2006,12 @@ function RequestDetailPage({ context, requestId }) {
     );
 }
 
-function RequestsPanel({ context, onDataChanged, refreshToken = 0 }) {
+function RequestsPanel({ context, onDataChanged, refreshToken = 0, needsApprovalCount = 0 }) {
     const api = context.api;
     const [reloadKey, setReloadKey] = useState(0);
     const [search, setSearch] = useState('');
     const [status, setStatus] = useState('');
+    const [approval, setApproval] = useState('');
     const [allocation, setAllocation] = useState('');
     const [sort, setSort] = useState('-created');
     const [page, setPage] = useState(0);
@@ -1950,6 +2028,7 @@ function RequestsPanel({ context, onDataChanged, refreshToken = 0 }) {
     const query = buildQuery({
         search: debouncedSearch.trim(),
         status,
+        approval,
         allocation,
         sort,
         limit,
@@ -1961,10 +2040,11 @@ function RequestsPanel({ context, onDataChanged, refreshToken = 0 }) {
         query,
         reloadKey
     );
-    const hasFilters = Boolean(debouncedSearch.trim() || status || allocation);
+    const hasFilters = Boolean(debouncedSearch.trim() || status || approval || allocation);
     const exportQuery = buildQuery({
         search: debouncedSearch.trim(),
         status,
+        approval,
         allocation,
         sort
     });
@@ -2007,6 +2087,21 @@ function RequestsPanel({ context, onDataChanged, refreshToken = 0 }) {
             h(
                 M.Group,
                 { gap: 'sm' },
+                needsApprovalCount > 0
+                    ? h(
+                          M.Button,
+                          {
+                              size: 'xs',
+                              color: 'orange',
+                              variant: approval === 'needs_me' ? 'filled' : 'light',
+                              onClick: () => {
+                                  setApproval(approval === 'needs_me' ? '' : 'needs_me');
+                                  resetPage();
+                              }
+                          },
+                          `Needs my approval (${needsApprovalCount})`
+                      )
+                    : null,
                 h(
                     M.Anchor,
                     {
@@ -2037,6 +2132,26 @@ function RequestsPanel({ context, onDataChanged, refreshToken = 0 }) {
                     clearable: true,
                     width: 170
                 },
+                ...(needsApprovalCount > 0 || approval === 'needs_me'
+                    ? [
+                          {
+                              placeholder: 'Any approval',
+                              data: [
+                                  {
+                                      value: 'needs_me',
+                                      label: `Needs my approval${needsApprovalCount ? ` (${needsApprovalCount})` : ''}`
+                                  }
+                              ],
+                              value: approval || null,
+                              onChange: (value) => {
+                                  setApproval(value || '');
+                                  resetPage();
+                              },
+                              clearable: true,
+                              width: 190
+                          }
+                      ]
+                    : []),
                 {
                     placeholder: 'Any allocation',
                     data: REQUEST_ALLOCATION_OPTIONS,
@@ -4973,7 +5088,8 @@ function AdminConsole({ context }) {
                 h(RequestsPanel, {
                     context,
                     onDataChanged: refreshStats,
-                    refreshToken
+                    refreshToken,
+                    needsApprovalCount: access?.needs_my_approval_requests || 0
                 })
             ),
             h(
