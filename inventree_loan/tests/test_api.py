@@ -589,6 +589,8 @@ class LoanAPIPermissionTests(LoanPluginTestMixin, InvenTreeAPITestCase):
             "requester_name": "Anon",
             "requester_email": "anon@example.com",
             "purpose": "Custom field test",
+            "needed_by": "2030-01-01",
+            "return_by": "2030-01-08",
             "responsibility_ack": True,
             "signature": TEST_SIGNATURE,
             "lines": [{"part_id": self.part.pk, "quantity": 1}],

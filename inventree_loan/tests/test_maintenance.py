@@ -294,7 +294,7 @@ class MaintenanceDispatchTests(LoanPluginTestMixin, InvenTreeAPITestCase):
         self.assertEqual(response.data["maintenance_reference"], "M-200")
         self.assertEqual(response.data["status"], LoanRequestStatus.PENDING)
         self.assertTrue(response.data["receipt_url"])
-        request = LoanRequest.objects.get(pk=response.data["id"])
+        request = LoanRequest.objects.get(pk=response.data["pk"])
         self.assertTrue(request.require_facilities_approval)
 
     def test_anonymous_cannot_create_maintenance_request(self):
