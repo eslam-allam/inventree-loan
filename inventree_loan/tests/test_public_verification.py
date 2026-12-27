@@ -21,7 +21,10 @@ from inventree_loan.tasks import purge_public_verifications
 TEST_SIGNATURE = "data:image/png;base64,AAAA"
 
 
-class PublicEmailVerificationTests(InvenTreeAPITestCase):
+from .base import LoanPluginTestMixin
+
+
+class PublicEmailVerificationTests(LoanPluginTestMixin, InvenTreeAPITestCase):
     """Optional one-time email code before an anonymous request is created."""
 
     def setUp(self):

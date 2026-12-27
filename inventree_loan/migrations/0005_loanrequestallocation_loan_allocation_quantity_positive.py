@@ -8,7 +8,7 @@ class Migration(migrations.Migration):
 
     dependencies = [
         ('inventree_loan', '0004_loanrequestallocation'),
-        ('stock', '0130_delete_stockitemtracking'),
+        ('stock', '__first__'),
         migrations.swappable_dependency(settings.AUTH_USER_MODEL),
     ]
 

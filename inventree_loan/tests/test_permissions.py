@@ -14,7 +14,10 @@ from inventree_loan.permissions import (
 )
 
 
-class LoanPermissionTests(InvenTreeTestCase):
+from .base import LoanPluginTestMixin
+
+
+class LoanPermissionTests(LoanPluginTestMixin, InvenTreeTestCase):
     """Check the plugin role hierarchy and requester defaults."""
 
     def setUp(self):

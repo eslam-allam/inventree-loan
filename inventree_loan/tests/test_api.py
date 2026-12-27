@@ -35,7 +35,10 @@ from inventree_loan.models import (
 )
 
 
-class LoanAPIPermissionTests(InvenTreeAPITestCase):
+from .base import LoanPluginTestMixin
+
+
+class LoanAPIPermissionTests(LoanPluginTestMixin, InvenTreeAPITestCase):
     """Check object-level visibility and approval permissions."""
 
     def setUp(self):

@@ -36,7 +36,10 @@ def maintenance_settings(group, enabled=True):
     return _setting
 
 
-class MaintenanceDispatchTests(InvenTreeAPITestCase):
+from .base import LoanPluginTestMixin
+
+
+class MaintenanceDispatchTests(LoanPluginTestMixin, InvenTreeAPITestCase):
     """Facilities approval around an external maintenance request."""
 
     def setUp(self):

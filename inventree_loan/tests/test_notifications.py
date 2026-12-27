@@ -48,7 +48,10 @@ def email_settings(enabled=True):
     return _setting
 
 
-class NotificationEmailTests(InvenTreeTestCase):
+from .base import LoanPluginTestMixin
+
+
+class NotificationEmailTests(LoanPluginTestMixin, InvenTreeTestCase):
     """Background delivery and email content."""
 
     def setUp(self):
@@ -366,7 +369,7 @@ class NotificationEmailTests(InvenTreeTestCase):
         self.assertEqual(message.link, staff_link)
 
 
-class RequestLinkRedirectTests(InvenTreeAPITestCase):
+class RequestLinkRedirectTests(LoanPluginTestMixin, InvenTreeAPITestCase):
     """Redirect and public-tracking fallbacks for request links."""
 
     def test_request_detail_preserves_approve_query(self):

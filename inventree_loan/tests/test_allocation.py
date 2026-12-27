@@ -32,7 +32,10 @@ from inventree_loan.services.requests import (
 TEST_SIGNATURE = "data:image/png;base64,AAAA"
 
 
-class LoanAllocationTests(InvenTreeTestCase):
+from .base import LoanPluginTestMixin
+
+
+class LoanAllocationTests(LoanPluginTestMixin, InvenTreeTestCase):
     """Allocation planning, availability and checkout integration."""
 
     def setUp(self):

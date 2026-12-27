@@ -38,7 +38,10 @@ TEST_SIGNATURE = "data:image/png;base64,AAAA"
 CUSTOM_STATUS_KEY = 1001
 
 
-class LoanAvailabilityTests(InvenTreeTestCase):
+from .base import LoanPluginTestMixin
+
+
+class LoanAvailabilityTests(LoanPluginTestMixin, InvenTreeTestCase):
     """Availability filtering for built-in and custom statuses."""
 
     def setUp(self):
@@ -239,7 +242,7 @@ class LoanAvailabilityTests(InvenTreeTestCase):
         self.assertEqual(len(stored.label), 150)
 
 
-class LoanAvailabilityAPITests(InvenTreeAPITestCase):
+class LoanAvailabilityAPITests(LoanPluginTestMixin, InvenTreeAPITestCase):
     """Permissions and persistence for the availability endpoint."""
 
     def setUp(self):

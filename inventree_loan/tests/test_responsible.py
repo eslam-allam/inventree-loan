@@ -37,7 +37,10 @@ def fake_setting(part=True, stock=False, policy="both"):
     return _setting
 
 
-class ResponsibleApprovalTests(InvenTreeAPITestCase):
+from .base import LoanPluginTestMixin
+
+
+class ResponsibleApprovalTests(LoanPluginTestMixin, InvenTreeAPITestCase):
     """Approval flow for parts with a responsible owner."""
 
     def setUp(self):
@@ -407,7 +410,7 @@ class ResponsibleApprovalTests(InvenTreeAPITestCase):
         )
 
 
-class RequestCreationResponsibleTests(InvenTreeAPITestCase):
+class RequestCreationResponsibleTests(LoanPluginTestMixin, InvenTreeAPITestCase):
     """The responsible-owner setting does not alter request creation."""
 
     def test_request_creation_still_succeeds_with_responsible_part(self):

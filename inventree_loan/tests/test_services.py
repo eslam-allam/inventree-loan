@@ -28,7 +28,10 @@ from inventree_loan.services.pickups import mark_ready_for_pickup
 from inventree_loan.services.returns import return_item
 
 
-class LoanCheckoutServiceTests(InvenTreeTestCase):
+from .base import LoanPluginTestMixin
+
+
+class LoanCheckoutServiceTests(LoanPluginTestMixin, InvenTreeTestCase):
     """End-to-end stock movement for a simple whole-item loan."""
 
     def setUp(self):
