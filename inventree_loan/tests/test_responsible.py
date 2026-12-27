@@ -76,6 +76,7 @@ class ResponsibleApprovalTests(InvenTreeAPITestCase):
             status=LoanRequestStatus.PENDING,
             purpose="Responsible approval test",
             responsibility_ack=True,
+            require_responsible_approval=True,
         )
         self.line = LoanRequestLine.objects.create(
             request=self.request,
@@ -83,12 +84,19 @@ class ResponsibleApprovalTests(InvenTreeAPITestCase):
             quantity=Decimal("1"),
         )
 
-        self.setting_patcher = patch(
-            "inventree_loan.config.get_setting", side_effect=fake_setting(True)
-        )
-        self.setting_patcher.start()
-        self.addCleanup(self.setting_patcher.stop)
         self.client.force_authenticate(user=self.approver)
+
+    def _set_policy(self, part=True, stock=False, policy="both"):
+        self.request.require_responsible_approval = part
+        self.request.require_stock_owner_approval = stock
+        self.request.stock_owner_approval_policy = policy
+        self.request.save(
+            update_fields=[
+                "require_responsible_approval",
+                "require_stock_owner_approval",
+                "stock_owner_approval_policy",
+            ]
+        )
 
     def _approve(self, quantity="1"):
         response = self.client.post(
@@ -258,15 +266,24 @@ class ResponsibleApprovalTests(InvenTreeAPITestCase):
         self.assertIsNone(self.line.responsible_approved_at)
 
     def test_no_responsible_step_when_toggle_is_off(self):
-        with patch(
-            "inventree_loan.config.get_setting", side_effect=fake_setting(False)
-        ):
-            response = self._approve()
+        self._set_policy(part=False)
+        response = self._approve()
 
         self.assertEqual(response.data["status"], LoanRequestStatus.APPROVED)
         self.assertFalse(response.data["responsible_approval_required"])
         self.line.refresh_from_db()
         self.assertIsNone(self.line.responsible_owner_id)
+
+    def test_setting_toggle_does_not_affect_existing_request(self):
+        with patch(
+            "inventree_loan.config.get_setting", side_effect=fake_setting(False)
+        ):
+            response = self._approve()
+
+        self.assertEqual(
+            response.data["status"], LoanRequestStatus.RESPONSIBLE_APPROVAL
+        )
+        self.assertEqual(response.data["responsible_pending_count"], 1)
 
 
     def test_stock_owner_must_approve_allocated_stock(self):
@@ -276,36 +293,33 @@ class ResponsibleApprovalTests(InvenTreeAPITestCase):
         stock_owner = self._owner_for(stock_user)
         self._set_part_owner(None)
         self._set_stock_owner(stock_owner)
+        self._set_policy(part=False, stock=True)
 
-        with patch(
-            "inventree_loan.config.get_setting",
-            side_effect=fake_setting(part=False, stock=True),
-        ):
-            response = self._approve()
-            self.assertEqual(response.data["status"], LoanRequestStatus.APPROVED)
-            self.assertFalse(response.data["responsible_approval_required"])
+        response = self._approve()
+        self.assertEqual(response.data["status"], LoanRequestStatus.APPROVED)
+        self.assertFalse(response.data["responsible_approval_required"])
 
-            self._allocate()
-            self.request.refresh_from_db()
-            self.assertEqual(
-                self.request.status, LoanRequestStatus.RESPONSIBLE_APPROVAL
-            )
+        self._allocate()
+        self.request.refresh_from_db()
+        self.assertEqual(
+            self.request.status, LoanRequestStatus.RESPONSIBLE_APPROVAL
+        )
 
-            self.client.force_authenticate(user=stock_user)
-            detail = self.client.get(
-                f"/plugin/loan/api/requests/{self.request.pk}/"
-            )
-            self.assertEqual(detail.status_code, 200)
-            allocation = self.line.allocations.first()
-            response = self._responsible_approve(
-                stock_user, allocation_ids=[allocation.pk]
-            )
-            self.assertEqual(response.status_code, 200, response.data)
-            self.assertEqual(
-                response.data["status"], LoanRequestStatus.APPROVED
-            )
-            allocation.refresh_from_db()
-            self.assertTrue(allocation.stock_owner_approved)
+        self.client.force_authenticate(user=stock_user)
+        detail = self.client.get(
+            f"/plugin/loan/api/requests/{self.request.pk}/"
+        )
+        self.assertEqual(detail.status_code, 200)
+        allocation = self.line.allocations.first()
+        response = self._responsible_approve(
+            stock_user, allocation_ids=[allocation.pk]
+        )
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(
+            response.data["status"], LoanRequestStatus.APPROVED
+        )
+        allocation.refresh_from_db()
+        self.assertTrue(allocation.stock_owner_approved)
 
     def test_both_part_and_stock_owners_must_approve(self):
         stock_user = get_user_model().objects.create_user(
@@ -313,31 +327,28 @@ class ResponsibleApprovalTests(InvenTreeAPITestCase):
         )
         stock_owner = self._owner_for(stock_user)
         self._set_stock_owner(stock_owner)
+        self._set_policy(part=True, stock=True, policy="both")
 
-        with patch(
-            "inventree_loan.config.get_setting",
-            side_effect=fake_setting(part=True, stock=True, policy="both"),
-        ):
-            self._approve()
-            self._allocate()
+        self._approve()
+        self._allocate()
 
-            response = self._responsible_approve(
-                self.owner_user, line_ids=[self.line.pk]
-            )
-            self.assertEqual(response.status_code, 200, response.data)
-            self.assertEqual(
-                response.data["status"], LoanRequestStatus.RESPONSIBLE_APPROVAL
-            )
-            self.assertEqual(response.data["stock_approval_pending_count"], 1)
+        response = self._responsible_approve(
+            self.owner_user, line_ids=[self.line.pk]
+        )
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(
+            response.data["status"], LoanRequestStatus.RESPONSIBLE_APPROVAL
+        )
+        self.assertEqual(response.data["stock_approval_pending_count"], 1)
 
-            allocation = self.line.allocations.first()
-            response = self._responsible_approve(
-                stock_user, allocation_ids=[allocation.pk]
-            )
-            self.assertEqual(response.status_code, 200, response.data)
-            self.assertEqual(
-                response.data["status"], LoanRequestStatus.APPROVED
-            )
+        allocation = self.line.allocations.first()
+        response = self._responsible_approve(
+            stock_user, allocation_ids=[allocation.pk]
+        )
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(
+            response.data["status"], LoanRequestStatus.APPROVED
+        )
 
     def test_stock_owner_precedence_skips_part_owner(self):
         stock_user = get_user_model().objects.create_user(
@@ -345,30 +356,25 @@ class ResponsibleApprovalTests(InvenTreeAPITestCase):
         )
         stock_owner = self._owner_for(stock_user)
         self._set_stock_owner(stock_owner)
+        self._set_policy(part=True, stock=True, policy="stock_owner")
 
-        with patch(
-            "inventree_loan.config.get_setting",
-            side_effect=fake_setting(
-                part=True, stock=True, policy="stock_owner"
-            ),
-        ):
-            self._approve()
-            self._allocate()
+        self._approve()
+        self._allocate()
 
-            # The part owner is no longer required once stock has an owner.
-            response = self._responsible_approve(
-                self.owner_user, line_ids=[self.line.pk]
-            )
-            self.assertEqual(response.status_code, 400)
+        # The part owner is no longer required once stock has an owner.
+        response = self._responsible_approve(
+            self.owner_user, line_ids=[self.line.pk]
+        )
+        self.assertEqual(response.status_code, 400)
 
-            allocation = self.line.allocations.first()
-            response = self._responsible_approve(
-                stock_user, allocation_ids=[allocation.pk]
-            )
-            self.assertEqual(response.status_code, 200, response.data)
-            self.assertEqual(
-                response.data["status"], LoanRequestStatus.APPROVED
-            )
+        allocation = self.line.allocations.first()
+        response = self._responsible_approve(
+            stock_user, allocation_ids=[allocation.pk]
+        )
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(
+            response.data["status"], LoanRequestStatus.APPROVED
+        )
 
 
 class RequestCreationResponsibleTests(InvenTreeAPITestCase):
@@ -404,3 +410,68 @@ class RequestCreationResponsibleTests(InvenTreeAPITestCase):
             signature=TEST_SIGNATURE,
         )
         self.assertEqual(request.status, LoanRequestStatus.PENDING)
+
+    def test_request_creation_snapshots_approval_settings(self):
+        category = PartCategory.objects.create(name="Snapshot Category")
+        part = Part.objects.create(
+            name="Snapshot Part", category=category, IPN="CREATE-SNAP"
+        )
+        location = StockLocation.objects.create(name="Snapshot Shelf")
+        StockItem.objects.create(
+            part=part,
+            location=location,
+            quantity=Decimal("2"),
+            status=StockStatus.OK.value,
+        )
+
+        def enabled_settings(key, default=None):
+            settings = {
+                "REQUIRE_RESPONSIBLE_APPROVAL": True,
+                "REQUIRE_STOCK_OWNER_APPROVAL": True,
+                "REQUIRE_FACILITIES_APPROVAL": True,
+                "STOCK_OWNER_APPROVAL_POLICY": "stock_owner",
+            }
+            return settings.get(key, default)
+
+        with patch(
+            "inventree_loan.config.get_setting",
+            side_effect=enabled_settings,
+        ):
+            request = create_request(
+                self.user,
+                [{"part_id": part.pk, "quantity": 1}],
+                purpose="Snapshot test",
+                responsibility_ack=True,
+                signature=TEST_SIGNATURE,
+            )
+
+        self.assertTrue(request.require_responsible_approval)
+        self.assertTrue(request.require_stock_owner_approval)
+        self.assertTrue(request.require_facilities_approval)
+        self.assertEqual(request.stock_owner_approval_policy, "stock_owner")
+
+        def disabled_settings(key, default=None):
+            settings = {
+                "REQUIRE_RESPONSIBLE_APPROVAL": False,
+                "REQUIRE_STOCK_OWNER_APPROVAL": False,
+                "REQUIRE_FACILITIES_APPROVAL": False,
+                "STOCK_OWNER_APPROVAL_POLICY": "both",
+            }
+            return settings.get(key, default)
+
+        with patch(
+            "inventree_loan.config.get_setting",
+            side_effect=disabled_settings,
+        ):
+            second = create_request(
+                self.user,
+                [{"part_id": part.pk, "quantity": 1}],
+                purpose="Snapshot test 2",
+                responsibility_ack=True,
+                signature=TEST_SIGNATURE,
+            )
+
+        self.assertFalse(second.require_responsible_approval)
+        self.assertFalse(second.require_stock_owner_approval)
+        self.assertFalse(second.require_facilities_approval)
+        self.assertEqual(second.stock_owner_approval_policy, "both")

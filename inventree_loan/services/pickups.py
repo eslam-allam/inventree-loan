@@ -48,10 +48,8 @@ def mark_ready_for_pickup(
     from .responsible import (
         pending_owner_approvals,
         refresh_approval_status,
-        release_disabled_responsible_approval,
     )
 
-    release_disabled_responsible_approval(request)
     refresh_approval_status(request)
     pending_parts, pending_stock = pending_owner_approvals(request)
     if pending_parts or pending_stock:

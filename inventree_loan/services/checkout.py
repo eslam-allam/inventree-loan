@@ -10,7 +10,7 @@ from django.db import transaction
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 
-from ..config import get_setting
+from ..config import approval_snapshot_settings, get_setting
 from ..models import (
     Loan,
     LoanEvent,
@@ -223,10 +223,8 @@ def checkout_request(
     from .responsible import (
         pending_owner_approvals,
         refresh_approval_status,
-        release_disabled_responsible_approval,
     )
 
-    release_disabled_responsible_approval(request)
     refresh_approval_status(request)
 
     pending_parts, pending_stock = pending_owner_approvals(request)
@@ -451,6 +449,7 @@ def checkout_direct(
         responsibility_ack=True,
         decided_by=actor,
         decided_at=timezone.now(),
+        **approval_snapshot_settings(),
     )
     for line in cleaned:
         LoanRequestLine.objects.create(

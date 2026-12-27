@@ -186,6 +186,16 @@ def stock_owner_approval_policy() -> str:
     return policy if policy in {"both", "stock_owner"} else "both"
 
 
+def approval_snapshot_settings() -> dict:
+    """Return approval-policy values to snapshot on a new request."""
+    return {
+        "require_responsible_approval": require_responsible_approval(),
+        "require_stock_owner_approval": require_stock_owner_approval(),
+        "require_facilities_approval": require_facilities_approval(),
+        "stock_owner_approval_policy": stock_owner_approval_policy(),
+    }
+
+
 def get_model_setting(key: str):
     """Return a model-valued setting as an instance or numeric primary key."""
     return get_setting(key, None)

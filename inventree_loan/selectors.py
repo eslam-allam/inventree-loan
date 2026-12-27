@@ -20,10 +20,6 @@ def visible_requests(user) -> QuerySet[LoanRequest]:
     if can_view_all(user):
         return queryset
 
-    from .config import (
-        require_responsible_approval,
-        require_stock_owner_approval,
-    )
     from .services.responsible import responsible_owner_ids_for_user
 
     owner_ids = responsible_owner_ids_for_user(user)
@@ -37,24 +33,24 @@ def visible_requests(user) -> QuerySet[LoanRequest]:
         LoanRequestStatus.PARTIALLY_FULFILLED,
     ]
     if owner_ids:
-        if require_responsible_approval():
-            condition |= Q(
-                lines__responsible_owner_id__in=owner_ids,
-                lines__approved_quantity__gt=0,
-                status__in=approval_statuses,
-            )
-        if require_stock_owner_approval():
-            condition |= Q(
-                lines__allocations__stock_owner_id__in=owner_ids,
-                lines__allocations__quantity__gt=0,
-                lines__approved_quantity__gt=0,
-                status__in=approval_statuses,
-            )
-    from .config import require_facilities_approval
+        condition |= Q(
+            require_responsible_approval=True,
+            lines__responsible_owner_id__in=owner_ids,
+            lines__approved_quantity__gt=0,
+            status__in=approval_statuses,
+        )
+        condition |= Q(
+            require_stock_owner_approval=True,
+            lines__allocations__stock_owner_id__in=owner_ids,
+            lines__allocations__quantity__gt=0,
+            lines__approved_quantity__gt=0,
+            status__in=approval_statuses,
+        )
     from .services.maintenance import user_can_approve_facilities
 
-    if require_facilities_approval() and user_can_approve_facilities(user):
+    if user_can_approve_facilities(user):
         condition |= Q(
+            require_facilities_approval=True,
             is_external_maintenance=True,
             status__in=approval_statuses,
         )

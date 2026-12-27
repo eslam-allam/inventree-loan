@@ -81,6 +81,7 @@ class MaintenanceDispatchTests(InvenTreeAPITestCase):
             status=LoanRequestStatus.PENDING,
             purpose="Maintenance test",
             responsibility_ack=True,
+            require_facilities_approval=True,
         )
         self.line = LoanRequestLine.objects.create(
             request=self.request,
@@ -188,15 +189,27 @@ class MaintenanceDispatchTests(InvenTreeAPITestCase):
         self.assertEqual(response.status_code, 404)
 
     def test_facilities_approval_required_toggle_off(self):
+        self.request.require_facilities_approval = False
+        self.request.save(update_fields=["require_facilities_approval"])
+        response = self._maintenance()
+        self.assertEqual(response.status_code, 200, response.data)
+        response = self._approve()
+        self.assertEqual(response.data["status"], LoanRequestStatus.APPROVED)
+        self.assertFalse(response.data["facilities_approval_required"])
+
+    def test_setting_toggle_does_not_affect_existing_maintenance_request(self):
+        self._maintenance()
         with patch(
             "inventree_loan.config.get_setting",
-            side_effect=maintenance_settings(self.facilities_group, enabled=False),
+            side_effect=maintenance_settings(
+                self.facilities_group, enabled=False
+            ),
         ):
-            response = self._maintenance()
-            self.assertEqual(response.status_code, 200, response.data)
             response = self._approve()
-            self.assertEqual(response.data["status"], LoanRequestStatus.APPROVED)
-            self.assertFalse(response.data["facilities_approval_required"])
+        self.assertEqual(
+            response.data["status"], LoanRequestStatus.FACILITIES_APPROVAL
+        )
+        self.assertTrue(response.data["facilities_approval_required"])
 
     def test_supplier_is_required(self):
         with self._configured():
@@ -249,6 +262,8 @@ class MaintenanceDispatchTests(InvenTreeAPITestCase):
         self.assertEqual(response.data["maintenance_reference"], "M-200")
         self.assertEqual(response.data["status"], LoanRequestStatus.PENDING)
         self.assertTrue(response.data["receipt_url"])
+        request = LoanRequest.objects.get(pk=response.data["id"])
+        self.assertTrue(request.require_facilities_approval)
 
     def test_anonymous_cannot_create_maintenance_request(self):
         self.client.force_authenticate(user=None)

@@ -7,11 +7,6 @@ from django.db import transaction
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 
-from ..config import (
-    require_responsible_approval,
-    require_stock_owner_approval,
-    stock_owner_approval_policy,
-)
 from ..models import (
     LoanEvent,
     LoanEventType,
@@ -89,11 +84,15 @@ def user_matches_responsible_owner(user, line) -> bool:
 
 def part_approval_required(line) -> bool:
     """Return True when this line needs its part responsible owner."""
-    if not require_responsible_approval():
+    request = line.request
+    if not request.require_responsible_approval:
         return False
     if line.approved_quantity <= 0 or line.responsible_owner_id is None:
         return False
-    if require_stock_owner_approval() and stock_owner_approval_policy() == "stock_owner":
+    if (
+        request.require_stock_owner_approval
+        and request.stock_owner_approval_policy == "stock_owner"
+    ):
         # The stock owner replaces the part owner for this line.
         if any(
             allocation.stock_owner_id
@@ -105,8 +104,9 @@ def part_approval_required(line) -> bool:
 
 def stock_approval_required(allocation: LoanRequestAllocation) -> bool:
     """Return True when this allocation needs its stock owner."""
+    request = allocation.line.request
     return (
-        require_stock_owner_approval()
+        request.require_stock_owner_approval
         and allocation.quantity > 0
         and allocation.stock_owner_id is not None
     )
@@ -195,19 +195,6 @@ def refresh_approval_status(request: LoanRequest) -> bool:
         request.status = new_status
         request.save(update_fields=["status", "updated"])
     return pending_owners or pending_facilities
-
-
-def release_disabled_responsible_approval(request: LoanRequest) -> bool:
-    """Recalculate an approval status after settings or allocations change."""
-    if request.status not in {
-        LoanRequestStatus.RESPONSIBLE_APPROVAL,
-        LoanRequestStatus.FACILITIES_APPROVAL,
-    }:
-        return False
-
-    previous = request.status
-    refresh_approval_status(request)
-    return request.status != previous
 
 
 def _parse_ids(values) -> set[int] | None:

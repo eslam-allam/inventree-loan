@@ -46,19 +46,6 @@ def email_settings(enabled=True):
     return _setting
 
 
-def responsible_settings(part=True, stock=False, policy="both"):
-    def _setting(key, default=None):
-        if key == "REQUIRE_RESPONSIBLE_APPROVAL":
-            return part
-        if key == "REQUIRE_STOCK_OWNER_APPROVAL":
-            return stock
-        if key == "STOCK_OWNER_APPROVAL_POLICY":
-            return policy
-        return default
-
-    return _setting
-
-
 class NotificationEmailTests(InvenTreeTestCase):
     """Background delivery and email content."""
 
@@ -208,6 +195,8 @@ class NotificationEmailTests(InvenTreeTestCase):
         )
 
     def test_responsible_owner_email_for_anonymous_request_uses_native_link(self):
+        self.anon_request.require_responsible_approval = True
+        self.anon_request.save(update_fields=["require_responsible_approval"])
         line = self.anon_request.lines.first()
         line.responsible_owner = self.owner
         line.approved_quantity = Decimal("1")
@@ -215,9 +204,6 @@ class NotificationEmailTests(InvenTreeTestCase):
 
         expected = f"{BASE_URL}/plugin/loan/requests/{self.anon_request.pk}/"
         with patch(
-            "inventree_loan.config.get_setting",
-            side_effect=responsible_settings(),
-        ), patch(
             "inventree_loan.services.notifications.get_setting",
             side_effect=email_settings(),
         ), patch("InvenTree.tasks.offload_task") as offload:

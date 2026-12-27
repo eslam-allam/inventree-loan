@@ -12,9 +12,9 @@ from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 
 from ..config import (
+    approval_snapshot_settings,
     get_loanable_category,
     get_setting,
-    require_responsible_approval,
 )
 from ..models import (
     Loan,
@@ -717,6 +717,7 @@ def create_request(
         user is not None and (can_approve(user) or can_handout(user))
     )
     staff_dispatch = bool(staff_user and is_external_maintenance)
+    approval_snapshot = approval_snapshot_settings()
 
     supplier = None
     if is_external_maintenance:
@@ -725,7 +726,7 @@ def create_request(
                 "External maintenance requests require loan staff"
             )
         from company.models import Company
-        from ..config import get_facilities_group, require_facilities_approval
+        from ..config import get_facilities_group
         from .setup import is_maintenance_configured
 
         try:
@@ -744,7 +745,10 @@ def create_request(
                     "Configure the maintenance location and status before creating a maintenance dispatch"
                 )
             )
-        if require_facilities_approval() and get_facilities_group() is None:
+        if (
+            approval_snapshot["require_facilities_approval"]
+            and get_facilities_group() is None
+        ):
             raise ValidationError(
                 _(
                     "Configure the facilities approval group before creating a maintenance dispatch"
@@ -833,6 +837,7 @@ def create_request(
         maintenance_reference=(maintenance_reference or "").strip()
         if staff_dispatch
         else "",
+        **approval_snapshot,
     )
 
     for line in cleaned:
@@ -961,7 +966,7 @@ def approve_request(
             # A changed approval needs a fresh decision from the part's
             # responsible owner.  Snapshot the owner now so later changes to
             # the part do not disturb an in-flight request.
-            if require_responsible_approval():
+            if request.require_responsible_approval:
                 line.responsible_owner = (
                     line.part.responsible_owner if target > 0 else None
                 )

@@ -7,10 +7,7 @@ from django.db import transaction
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 
-from ..config import (
-    get_facilities_group,
-    require_facilities_approval,
-)
+from ..config import get_facilities_group
 from ..models import LoanEvent, LoanEventType, LoanRequest, LoanRequestStatus
 
 
@@ -35,7 +32,7 @@ def user_can_approve_facilities(user) -> bool:
 def facilities_approval_required(request: LoanRequest) -> bool:
     """Return True when this maintenance request needs facilities approval."""
     return bool(
-        require_facilities_approval()
+        request.require_facilities_approval
         and request.is_external_maintenance
         and request.supplier_id
     )
@@ -66,7 +63,7 @@ def reset_facilities_approval(request: LoanRequest) -> None:
 def _validate_maintenance(request: LoanRequest, *, enabling: bool) -> None:
     if not enabling:
         return
-    if require_facilities_approval() and get_facilities_group() is None:
+    if request.require_facilities_approval and get_facilities_group() is None:
         raise ValidationError(
             _(
                 "Configure the facilities approval group before enabling external maintenance"

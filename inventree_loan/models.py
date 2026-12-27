@@ -30,6 +30,13 @@ class LoanRequestStatus(models.TextChoices):
     PARTIALLY_FULFILLED = "partially_fulfilled", _("Partially fulfilled")
 
 
+class LoanOwnerApprovalPolicy(models.TextChoices):
+    """How part-owner and stock-owner approvals interact."""
+
+    BOTH = "both", _("Both must approve")
+    STOCK_OWNER = "stock_owner", _("Stock owner takes precedence")
+
+
 class LoanCustomFieldType(models.TextChoices):
     """Supported custom public-form field types."""
 
@@ -184,6 +191,24 @@ class LoanRequest(LoanBaseModel):
     decision_notes = models.TextField(blank=True, verbose_name=_("Decision notes"))
     custom_fields = models.JSONField(
         default=dict, blank=True, verbose_name=_("Custom form fields")
+    )
+    require_responsible_approval = models.BooleanField(
+        default=False,
+        verbose_name=_("Require responsible owner approval"),
+    )
+    require_stock_owner_approval = models.BooleanField(
+        default=False,
+        verbose_name=_("Require stock owner approval"),
+    )
+    require_facilities_approval = models.BooleanField(
+        default=False,
+        verbose_name=_("Require facilities approval"),
+    )
+    stock_owner_approval_policy = models.CharField(
+        max_length=20,
+        choices=LoanOwnerApprovalPolicy.choices,
+        default=LoanOwnerApprovalPolicy.BOTH,
+        verbose_name=_("Stock owner approval policy"),
     )
     is_external_maintenance = models.BooleanField(
         default=False,

@@ -325,6 +325,9 @@ quantities and the stock has been allocated.
   must approve or the stock owner replaces the part owner for that line.
 - Group owners are satisfied by any active member of the group.
 - A line must be fully allocated before either owner can approve it.
+- Approval requirements and the owner policy are captured on each request when
+  it is created. Changing these settings affects new requests only; in-flight
+  requests keep the gates they started with and cannot deadlock.
 - The request moves to **Awaiting owner approval** until every applicable
   owner has approved. Ready-for-pickup and handout remain blocked.
 - Changing an approved quantity resets that line's part-owner approval. Changing
@@ -347,6 +350,8 @@ also flag an existing request later from the request detail page.
 - Facilities approval happens after stock allocation and any part/stock owner
   approvals.
 - Ready-for-pickup and handout stay blocked until Facilities approves.
+- Whether Facilities approval is required is captured on the request when it is
+  created, so changing the setting does not affect in-flight dispatches.
 - Changing the supplier or maintenance details resets Facilities approval.
 - The supplier is shown as the recipient on the loan, receipts and pickup label.
   Notification emails for a maintenance dispatch go to the staff requester; the
@@ -491,10 +496,10 @@ The scanner accepts:
 | Max active loans per user | 0 | 0 means unlimited |
 | Max items per request | 25 | Request line limit |
 | Require approval | on | Requests must be approved before handout |
-| Require responsible owner approval | off | Part responsible owners approve their approved lines |
-| Require stock owner approval | off | Allocated stock owners approve their stock |
-| Part/stock owner policy | both | `both` or `stock_owner` takes precedence |
-| Require facilities approval | off | Maintenance dispatches need Facilities approval |
+| Require responsible owner approval | off | Part responsible owners approve their approved lines (new requests) |
+| Require stock owner approval | off | Allocated stock owners approve their stock (new requests) |
+| Part/stock owner policy | both | `both` or `stock_owner` takes precedence (new requests) |
+| Require facilities approval | off | Maintenance dispatches need Facilities approval (new requests) |
 | Facilities approval group | — | Group whose members can approve dispatches |
 | Maintenance location | — | Location used while stock is with a supplier |
 | Maintenance status name | `AT_SUPPLIER` | Custom status used while with a supplier |

@@ -167,7 +167,9 @@ class InvenTreeLoanPlugin(
             "name": _("Require facilities approval"),
             "description": _(
                 "External maintenance dispatches must be approved by the "
-                "facilities group before pickup or handout."
+                "facilities group before pickup or handout. Applies to new "
+                "requests only; existing requests keep the setting captured "
+                "when they were created."
             ),
             "default": False,
             "validator": bool,
@@ -186,7 +188,9 @@ class InvenTreeLoanPlugin(
             "description": _(
                 "After the initial approval and allocation, each approved part "
                 "with a responsible owner must also be approved by that owner "
-                "before the request can be marked ready or handed out."
+                "before the request can be marked ready or handed out. Applies "
+                "to new requests only; existing requests keep the setting "
+                "captured when they were created."
             ),
             "default": False,
             "validator": bool,
@@ -195,7 +199,9 @@ class InvenTreeLoanPlugin(
             "name": _("Require stock owner approval"),
             "description": _(
                 "Allocated stock items with an owner must be approved by that "
-                "owner before the request can be marked ready or handed out."
+                "owner before the request can be marked ready or handed out. "
+                "Applies to new requests only; existing requests keep the "
+                "setting captured when they were created."
             ),
             "default": False,
             "validator": bool,
@@ -205,7 +211,9 @@ class InvenTreeLoanPlugin(
             "description": _(
                 "When both the part responsible owner and the allocated stock "
                 "owner apply, require both approvals or let the stock owner "
-                "replace the part owner for that line."
+                "replace the part owner for that line. Applies to new requests "
+                "only; existing requests keep the setting captured when they "
+                "were created."
             ),
             "default": "both",
             "choices": [
