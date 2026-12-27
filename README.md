@@ -174,6 +174,9 @@ to the dashboard widget list, and a **Loan Manager** spotlight action.
   like a build-order detail page. It shows requester/contact details, purpose,
   dates, lines, signatures, stock allocations, part/stock links, approval and
   handout actions, and print buttons for request/handout/return receipts.
+  Approval emails link straight to this page (with the approval dialog opened
+  for new-request approvers), while anonymous requesters keep their public
+  tracking link.
 - **Loans (dashboard widget)** provides a requester shortcut and an
   **Open loan desk** button which opens the same native page.
 - The plugin settings page (Admin Center → Plugins → InvenTree Loan Manager)

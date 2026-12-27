@@ -3,12 +3,29 @@
 from decimal import Decimal
 from unittest.mock import patch
 
-from InvenTree.unit_test import InvenTreeTestCase
+from common.models import NotificationMessage
+from django.contrib.auth import get_user_model
+from django.contrib.contenttypes.models import ContentType
+from InvenTree.unit_test import InvenTreeAPITestCase, InvenTreeTestCase
 from part.models import Part, PartCategory
+from users.models import Owner
 
-from inventree_loan.models import LoanRequest, LoanRequestLine
-from inventree_loan.services.notifications import send_email_address
+from inventree_loan.models import (
+    LoanRequest,
+    LoanRequestLine,
+    LoanStaff,
+    LoanStaffRole,
+)
+from inventree_loan.services.notifications import (
+    notify_facilities_complete,
+    notify_request_decided,
+    notify_request_submitted,
+    notify_responsible_requested,
+    send_email_address,
+)
 from inventree_loan.tasks import send_email_task
+
+BASE_URL = "https://inventory.example.test"
 
 
 def email_settings(enabled=True):
@@ -16,7 +33,20 @@ def email_settings(enabled=True):
         if key == "ENABLE_EMAIL":
             return enabled
         if key == "EMAIL_LINK_BASE":
-            return "https://inventory.example.test"
+            return BASE_URL
+        return default
+
+    return _setting
+
+
+def responsible_settings(part=True, stock=False, policy="both"):
+    def _setting(key, default=None):
+        if key == "REQUIRE_RESPONSIBLE_APPROVAL":
+            return part
+        if key == "REQUIRE_STOCK_OWNER_APPROVAL":
+            return stock
+        if key == "STOCK_OWNER_APPROVAL_POLICY":
+            return policy
         return default
 
     return _setting
@@ -38,6 +68,39 @@ class NotificationEmailTests(InvenTreeTestCase):
         )
         LoanRequestLine.objects.create(
             request=self.request,
+            part=self.part,
+            quantity=Decimal("3"),
+        )
+
+        self.staff = get_user_model().objects.create_user(
+            username="notification-staff",
+            email="staff@example.test",
+            password="password",
+        )
+        LoanStaff.objects.create(
+            user=self.staff, role=LoanStaffRole.APPROVER
+        )
+        self.owner_user = get_user_model().objects.create_user(
+            username="notification-owner",
+            email="owner@example.test",
+            password="password",
+        )
+        self.owner, _ = Owner.objects.get_or_create(
+            owner_type=ContentType.objects.filter(
+                app_label="auth", model="user"
+            ).get(),
+            owner_id=self.owner_user.pk,
+        )
+
+        self.anon_request = LoanRequest.objects.create(
+            requester=None,
+            requester_name="Anonymous Requester",
+            requester_email="anon@example.test",
+            purpose="Anonymous email testing",
+            responsibility_ack=True,
+        )
+        LoanRequestLine.objects.create(
+            request=self.anon_request,
             part=self.part,
             quantity=Decimal("3"),
         )
@@ -64,7 +127,7 @@ class NotificationEmailTests(InvenTreeTestCase):
         self.assertIn("Email Part (EMAIL-1)", body)
         self.assertIn("requested 3", body)
         self.assertIn(
-            f"https://inventory.example.test/plugin/loan/requests/{self.request.pk}/",
+            f"{BASE_URL}/plugin/loan/requests/{self.request.pk}/",
             body,
         )
         self.assertEqual(
@@ -97,3 +160,151 @@ class NotificationEmailTests(InvenTreeTestCase):
         self.assertEqual(smtp.call_args.args[0], "Subject")
         self.assertEqual(smtp.call_args.args[1], "Body")
         self.assertEqual(smtp.call_args.args[3], ["to@example.test"])
+
+    def test_manager_email_for_anonymous_request_uses_native_link(self):
+        expected = (
+            f"{BASE_URL}/plugin/loan/requests/{self.anon_request.pk}/?approve=1"
+        )
+        with patch(
+            "inventree_loan.services.notifications.get_setting",
+            side_effect=email_settings(),
+        ), patch("InvenTree.tasks.offload_task") as offload:
+            with self.captureOnCommitCallbacks(execute=True):
+                notify_request_submitted(self.anon_request)
+
+        message = NotificationMessage.objects.filter(
+            user=self.staff, category="loan"
+        ).latest("pk")
+        self.assertEqual(message.link, expected)
+        self.assertEqual(offload.call_count, 1)
+        body = offload.call_args.args[2]
+        self.assertIn(expected, body)
+        self.assertNotIn("/plugin/loan/track/", body)
+
+    def test_requester_email_for_anonymous_request_uses_public_link(self):
+        expected = (
+            f"{BASE_URL}/plugin/loan/track/"
+            f"{self.anon_request.public_token}/"
+        )
+        with patch(
+            "inventree_loan.services.notifications.get_setting",
+            side_effect=email_settings(),
+        ), patch("InvenTree.tasks.offload_task") as offload:
+            with self.captureOnCommitCallbacks(execute=True):
+                notify_request_decided(self.anon_request)
+
+        self.assertEqual(offload.call_count, 1)
+        body = offload.call_args.args[2]
+        self.assertIn(expected, body)
+        self.assertNotIn(
+            f"/plugin/loan/requests/{self.anon_request.pk}/", body
+        )
+
+    def test_responsible_owner_email_for_anonymous_request_uses_native_link(self):
+        line = self.anon_request.lines.first()
+        line.responsible_owner = self.owner
+        line.approved_quantity = Decimal("1")
+        line.save(update_fields=["responsible_owner", "approved_quantity"])
+
+        expected = f"{BASE_URL}/plugin/loan/requests/{self.anon_request.pk}/"
+        with patch(
+            "inventree_loan.config.get_setting",
+            side_effect=responsible_settings(),
+        ), patch(
+            "inventree_loan.services.notifications.get_setting",
+            side_effect=email_settings(),
+        ), patch("InvenTree.tasks.offload_task") as offload:
+            with self.captureOnCommitCallbacks(execute=True):
+                notify_responsible_requested(self.anon_request, [line])
+
+        message = NotificationMessage.objects.filter(
+            user=self.owner_user, category="loan"
+        ).latest("pk")
+        self.assertEqual(message.link, expected)
+        self.assertEqual(offload.call_count, 1)
+        body = offload.call_args.args[2]
+        self.assertIn(expected, body)
+        self.assertNotIn("/plugin/loan/track/", body)
+
+    def test_facilities_complete_splits_links_and_dedupes(self):
+        self.anon_request.is_external_maintenance = True
+        self.anon_request.decided_by = self.staff
+        self.anon_request.save(
+            update_fields=["is_external_maintenance", "decided_by"]
+        )
+
+        staff_link = f"{BASE_URL}/plugin/loan/requests/{self.anon_request.pk}/"
+        requester_link = (
+            f"{BASE_URL}/plugin/loan/track/"
+            f"{self.anon_request.public_token}/"
+        )
+        with patch(
+            "inventree_loan.services.notifications.get_setting",
+            side_effect=email_settings(),
+        ), patch("InvenTree.tasks.offload_task") as offload:
+            with self.captureOnCommitCallbacks(execute=True):
+                notify_facilities_complete(self.anon_request)
+
+        # One email to the anonymous requester and one to the deduped staff
+        # recipient even though the approver is both decided_by and manager.
+        self.assertEqual(offload.call_count, 2)
+        bodies = {call.args[4]: call.args[2] for call in offload.call_args_list}
+        self.assertIn("anon@example.test", bodies)
+        self.assertIn("staff@example.test", bodies)
+        self.assertIn(requester_link, bodies["anon@example.test"])
+        self.assertIn(staff_link, bodies["staff@example.test"])
+
+        message = NotificationMessage.objects.filter(
+            user=self.staff, category="loan"
+        ).latest("pk")
+        self.assertEqual(message.link, staff_link)
+
+
+class RequestLinkRedirectTests(InvenTreeAPITestCase):
+    """Redirect and public-tracking fallbacks for request links."""
+
+    def test_request_detail_preserves_approve_query(self):
+        request = LoanRequest.objects.create(
+            requester=self.user,
+            purpose="Redirect testing",
+            responsibility_ack=True,
+        )
+        response = self.client.get(
+            f"/plugin/loan/requests/{request.pk}/?approve=1"
+        )
+        self.assertEqual(response.status_code, 302)
+        self.assertTrue(
+            response.url.endswith(
+                f"/web/plugin/loan/requests/{request.pk}?approve=1"
+            )
+        )
+
+    def test_public_tracking_page_offers_staff_a_way_back(self):
+        manager = get_user_model().objects.create_user(
+            username="tracking-manager", password="password"
+        )
+        LoanStaff.objects.create(user=manager, role=LoanStaffRole.APPROVER)
+        request = LoanRequest.objects.create(
+            requester=None,
+            requester_name="Anonymous Requester",
+            requester_email="anon@example.test",
+            purpose="Tracking rescue testing",
+            responsibility_ack=True,
+        )
+
+        self.client.force_login(manager)
+        response = self.client.get(
+            f"/plugin/loan/track/{request.public_token}/"
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Open in Loan Manager")
+        self.assertContains(
+            response, f"/web/plugin/loan/requests/{request.pk}"
+        )
+
+        self.client.force_login(self.user)
+        response = self.client.get(
+            f"/plugin/loan/track/{request.public_token}/"
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertNotContains(response, "Open in Loan Manager")

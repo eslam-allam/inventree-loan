@@ -12,7 +12,7 @@ from django.contrib.contenttypes.models import ContentType
 from django.db import transaction
 from django.urls import reverse
 
-from ..config import get_setting
+from ..config import get_native_management_url, get_setting
 
 _CURRENT_BASE_URL: contextvars.ContextVar[str] = contextvars.ContextVar(
     "loan_notification_base_url", default=""
@@ -108,7 +108,7 @@ def _loan_item_lines(loan) -> list[str]:
     return output
 
 
-def _request_email_body(request, message: str) -> str:
+def _request_email_body(request, message: str, link: str | None = None) -> str:
     parts = [message.strip()] if message else []
     parts.extend(
         [
@@ -133,13 +133,14 @@ def _request_email_body(request, message: str) -> str:
         parts.extend(["", "Items:", *items])
     if request.decision_notes:
         parts.extend(["", f"Notes: {request.decision_notes}"])
-    link = request_link(request)
+    if link is None:
+        link = requester_request_link(request)
     if link:
         parts.extend(["", "View request:", link])
     return "\n".join(parts).strip()
 
 
-def _loan_email_body(loan, message: str) -> str:
+def _loan_email_body(loan, message: str, link: str | None = None) -> str:
     parts = [message.strip()] if message else []
     parts.extend(
         [
@@ -154,7 +155,8 @@ def _loan_email_body(loan, message: str) -> str:
     items = _loan_item_lines(loan)
     if items:
         parts.extend(["", "Items:", *items])
-    link = loan_link(loan)
+    if link is None:
+        link = loan_link(loan)
     if link:
         parts.extend(["", "View loan:", link])
     return "\n".join(parts).strip()
@@ -192,6 +194,21 @@ def notify_users(users, name: str, message: str, target=None, link: str = ""):
             continue
         seen.add(user.pk)
         notify_user(user, name, message, target=target, link=link)
+
+
+def _unique_users(users, exclude_ids=None):
+    """Return distinct active user objects for email loops."""
+    excluded = set(exclude_ids or ())
+    seen = set()
+    result = []
+    for user in users:
+        if user is None or getattr(user, "pk", None) is None:
+            continue
+        if user.pk in seen or user.pk in excluded:
+            continue
+        seen.add(user.pk)
+        result.append(user)
+    return result
 
 
 def manager_users():
@@ -245,6 +262,7 @@ def send_email_address(
     *,
     request=None,
     loan=None,
+    link: str | None = None,
 ):
     """Queue an email to an address, even when there is no user account."""
     email = (email or "").strip()
@@ -252,55 +270,106 @@ def send_email_address(
         return
     from_email = get_setting("EMAIL_FROM", "") or django_settings.DEFAULT_FROM_EMAIL
     if request is not None:
-        body = _request_email_body(request, message)
+        body = _request_email_body(request, message, link=link)
     elif loan is not None:
-        body = _loan_email_body(loan, message)
+        body = _loan_email_body(loan, message, link=link)
     else:
         body = message
     _deliver_email(subject, body, from_email, email)
 
 
-def send_email(user, subject: str, message: str, *, request=None, loan=None):
+def send_email(
+    user,
+    subject: str,
+    message: str,
+    *,
+    request=None,
+    loan=None,
+    link: str | None = None,
+):
     """Queue an email if the plugin and Django are configured for it."""
     if not user:
         return
     send_email_address(
-        user.email, subject, message, request=request, loan=loan
+        user.email,
+        subject,
+        message,
+        request=request,
+        loan=loan,
+        link=link,
     )
 
 
-def request_link(request) -> str:
-    """Absolute URL for a request detail page."""
-    if request.requester_id is None:
-        try:
-            path = reverse(
-                "plugin:loan:public_request_detail", args=[request.public_token]
-            )
-        except Exception:  # pragma: no cover
-            return ""
-    else:
-        try:
-            path = reverse("plugin:loan:request_detail", args=[request.pk])
-        except Exception:  # pragma: no cover
-            return ""
+def _public_request_link(request) -> str:
+    """Public tracking URL for an anonymous requester."""
+    try:
+        path = reverse(
+            "plugin:loan:public_request_detail", args=[request.public_token]
+        )
+    except Exception:  # pragma: no cover
+        return ""
     return _absolute_url(path)
 
 
+def staff_request_link(request, *, approve: bool = False) -> str:
+    """Link to the native request page for loan staff, owners and approvers.
+
+    Always uses the authenticated/native request detail page, even when the
+    request was submitted anonymously.  The redirect view preserves the query
+    string so ``approve=1`` reaches the React page and can open the approval
+    dialog automatically.
+    """
+    try:
+        path = reverse("plugin:loan:request_detail", args=[request.pk])
+    except Exception:  # pragma: no cover
+        return ""
+    if approve:
+        path = f"{path}?approve=1"
+    return _absolute_url(path)
+
+
+def requester_request_link(request) -> str:
+    """Link for the requester/borrower.
+
+    Anonymous requesters can only use the secret public tracking page; signed
+    in requesters get the native request detail page.
+    """
+    if request.requester_id is None:
+        return _public_request_link(request)
+    return staff_request_link(request)
+
+
+def request_link(request) -> str:
+    """Absolute URL for a request detail page.
+
+    Kept as a requester-facing helper for backwards compatibility.  Approval
+    recipients must use :func:`staff_request_link` instead so that anonymous
+    requests do not send staff to the requester-only tracking page.
+    """
+    return requester_request_link(request)
+
+
 def loan_link(loan) -> str:
-    """Absolute URL for a loan detail page."""
+    """Borrower-facing URL for a loan."""
     if loan.borrower_id is None and loan.request_id:
-        try:
-            path = reverse(
-                "plugin:loan:public_request_detail",
-                args=[loan.request.public_token],
-            )
-        except Exception:  # pragma: no cover
-            return ""
-    else:
-        try:
-            path = reverse("plugin:loan:loan_detail", args=[loan.pk])
-        except Exception:  # pragma: no cover
-            return ""
+        return _public_request_link(loan.request)
+    if loan.request_id:
+        return staff_request_link(loan.request)
+    try:
+        path = reverse("plugin:loan:loan_detail", args=[loan.pk])
+    except Exception:  # pragma: no cover
+        return ""
+    return _absolute_url(path)
+
+
+def staff_loan_link(loan) -> str:
+    """Staff-facing URL for a loan."""
+    if loan.request_id:
+        return staff_request_link(loan.request)
+    try:
+        path = get_native_management_url()
+    except Exception:  # pragma: no cover
+        path = reverse("plugin:loan:dashboard")
     return _absolute_url(path)
 
 
@@ -308,11 +377,11 @@ def notify_request_submitted(request):
     """Notify approvers that a new request needs attention."""
     name = f"New loan request {request.reference}"
     message = f"{request.requester_display} requested {request.item_count} item(s)."
-    link = request_link(request)
-    managers = manager_users()
+    link = staff_request_link(request, approve=True)
+    managers = _unique_users(manager_users())
     notify_users(managers, name, message, target=request, link=link)
     for user in managers:
-        send_email(user, name, message, request=request)
+        send_email(user, name, message, request=request, link=link)
 
 
 def notify_request_decided(request):
@@ -344,10 +413,14 @@ def notify_request_decided(request):
         if remaining:
             parts.append("Still awaiting approval: " + ", ".join(remaining) + ".")
     message = " ".join(parts)
-    link = request_link(request)
+    link = requester_request_link(request)
     notify_user(request.requester, name, message, target=request, link=link)
     send_email_address(
-        request.requester_email_display, name, message, request=request
+        request.requester_email_display,
+        name,
+        message,
+        request=request,
+        link=link,
     )
 
 
@@ -372,10 +445,14 @@ def notify_request_awaiting_responsible(request):
     if owners:
         parts.append("Waiting for owner approval from: " + ", ".join(owners) + ".")
     message = " ".join(parts)
-    link = request_link(request)
+    link = requester_request_link(request)
     notify_user(request.requester, name, message, target=request, link=link)
     send_email_address(
-        request.requester_email_display, name, message, request=request
+        request.requester_email_display,
+        name,
+        message,
+        request=request,
+        link=link,
     )
 
 
@@ -383,7 +460,7 @@ def notify_responsible_requested(request, lines):
     """Notify responsible owners about approved lines waiting for them."""
     from .responsible import owner_users, part_approval_required
 
-    link = request_link(request)
+    link = staff_request_link(request)
     grouped: dict[int, dict] = {}
     missing_owners = set()
 
@@ -412,10 +489,10 @@ def notify_responsible_requested(request, lines):
         name = f"Approval needed for {request.reference}"
         message = f"You are responsible for: {parts}."
         notify_user(user, name, message, target=request, link=link)
-        send_email(user, name, message, request=request)
+        send_email(user, name, message, request=request, link=link)
 
     if missing_owners:
-        managers = manager_users()
+        managers = _unique_users(manager_users())
         name = f"Responsible owner missing for {request.reference}"
         message = (
             "These responsible owners have no active users and cannot approve: "
@@ -424,14 +501,14 @@ def notify_responsible_requested(request, lines):
         )
         notify_users(managers, name, message, target=request, link=link)
         for user in managers:
-            send_email(user, name, message, request=request)
+            send_email(user, name, message, request=request, link=link)
 
 
 def notify_stock_owners_requested(request, allocations):
     """Notify stock owners about allocated items waiting for approval."""
     from .responsible import owner_users, stock_approval_required
 
-    link = request_link(request)
+    link = staff_request_link(request)
     grouped: dict[int, dict] = {}
     missing_owners = set()
 
@@ -462,10 +539,10 @@ def notify_stock_owners_requested(request, allocations):
         name = f"Stock approval needed for {request.reference}"
         message = f"You own allocated stock waiting for approval: {items}."
         notify_user(user, name, message, target=request, link=link)
-        send_email(user, name, message, request=request)
+        send_email(user, name, message, request=request, link=link)
 
     if missing_owners:
-        managers = manager_users()
+        managers = _unique_users(manager_users())
         name = f"Stock owner missing for {request.reference}"
         message = (
             "These stock owners have no active users and cannot approve: "
@@ -474,19 +551,20 @@ def notify_stock_owners_requested(request, allocations):
         )
         notify_users(managers, name, message, target=request, link=link)
         for user in managers:
-            send_email(user, name, message, request=request)
+            send_email(user, name, message, request=request, link=link)
 
 
 def notify_responsible_complete(request):
     """Notify the initial approver that all responsible owners have approved."""
     name = f"Owner approval complete for {request.reference}"
     message = "All required owners have approved. The request can be prepared for pickup."
-    link = request_link(request)
-    recipients = [request.decided_by] if request.decided_by_id else []
-    recipients.extend(manager_users())
+    link = staff_request_link(request)
+    recipients = _unique_users(
+        ([request.decided_by] if request.decided_by_id else []) + manager_users()
+    )
     notify_users(recipients, name, message, target=request, link=link)
     for user in recipients:
-        send_email(user, name, message, request=request)
+        send_email(user, name, message, request=request, link=link)
 
 
 def notify_facilities_requested(request):
@@ -498,22 +576,22 @@ def notify_facilities_requested(request):
     message = (
         f"External maintenance dispatch to {supplier} is ready for facilities approval."
     )
-    link = request_link(request)
-    users = facilities_group_users()
+    link = staff_request_link(request)
+    users = _unique_users(facilities_group_users())
     if users:
         notify_users(users, name, message, target=request, link=link)
         for user in users:
-            send_email(user, name, message, request=request)
+            send_email(user, name, message, request=request, link=link)
         return
 
-    managers = manager_users()
+    managers = _unique_users(manager_users())
     name = f"Facilities group missing for {request.reference}"
     message = (
         "No active users are available in the configured facilities approval group."
     )
     notify_users(managers, name, message, target=request, link=link)
     for user in managers:
-        send_email(user, name, message, request=request)
+        send_email(user, name, message, request=request, link=link)
 
 
 def notify_request_awaiting_facilities(request):
@@ -524,10 +602,14 @@ def notify_request_awaiting_facilities(request):
         f"Your maintenance dispatch to {supplier} is approved for the listed "
         "quantities and is waiting for facilities approval."
     )
-    link = request_link(request)
+    link = requester_request_link(request)
     notify_user(request.requester, name, message, target=request, link=link)
     send_email_address(
-        request.requester_email_display, name, message, request=request
+        request.requester_email_display,
+        name,
+        message,
+        request=request,
+        link=link,
     )
 
 
@@ -539,24 +621,45 @@ def notify_facilities_complete(request):
         f"Facilities approved the maintenance dispatch to {supplier}. "
         "The request can now be prepared for pickup."
     )
-    link = request_link(request)
-    recipients = [request.requester]
-    if request.decided_by_id:
-        recipients.append(request.decided_by)
-    recipients.extend(manager_users())
-    notify_users(recipients, name, message, target=request, link=link)
-    for user in recipients:
-        send_email(user, name, message, request=request)
+
+    requester_link = requester_request_link(request)
+    notify_user(
+        request.requester,
+        name,
+        message,
+        target=request,
+        link=requester_link,
+    )
+    send_email_address(
+        request.requester_email_display,
+        name,
+        message,
+        request=request,
+        link=requester_link,
+    )
+
+    staff_link = staff_request_link(request)
+    staff = _unique_users(
+        ([request.decided_by] if request.decided_by_id else []) + manager_users(),
+        exclude_ids={request.requester_id} if request.requester_id else set(),
+    )
+    notify_users(staff, name, message, target=request, link=staff_link)
+    for user in staff:
+        send_email(user, name, message, request=request, link=staff_link)
 
 
 def notify_request_cancelled(request):
     """Notify the requester that a request was cancelled."""
     name = f"Loan request {request.reference} cancelled"
     message = request.decision_notes or "Your loan request was cancelled."
-    link = request_link(request)
+    link = requester_request_link(request)
     notify_user(request.requester, name, message, target=request, link=link)
     send_email_address(
-        request.requester_email_display, name, message, request=request
+        request.requester_email_display,
+        name,
+        message,
+        request=request,
+        link=link,
     )
 
 
@@ -571,10 +674,14 @@ def notify_request_ready(request, pickup=None):
     if request.needed_by:
         parts.append(f"Pickup date: {request.needed_by:%Y-%m-%d}.")
     message = " ".join(parts)
-    link = request_link(request)
+    link = requester_request_link(request)
     notify_user(request.requester, name, message, target=request, link=link)
     send_email_address(
-        request.requester_email_display, name, message, request=request
+        request.requester_email_display,
+        name,
+        message,
+        request=request,
+        link=link,
     )
 
 
@@ -589,7 +696,7 @@ def notify_loan_issued(loan):
     link = loan_link(loan)
     notify_user(loan.borrower, name, message, target=loan, link=link)
     send_email_address(
-        loan.borrower_email_display, name, message, loan=loan
+        loan.borrower_email_display, name, message, loan=loan, link=link
     )
 
 
@@ -600,7 +707,7 @@ def notify_loan_returned(loan):
     link = loan_link(loan)
     notify_user(loan.borrower, name, message, target=loan, link=link)
     send_email_address(
-        loan.borrower_email_display, name, message, loan=loan
+        loan.borrower_email_display, name, message, loan=loan, link=link
     )
 
 
@@ -614,7 +721,7 @@ def notify_loan_partially_returned(loan):
     link = loan_link(loan)
     notify_user(loan.borrower, name, message, target=loan, link=link)
     send_email_address(
-        loan.borrower_email_display, name, message, loan=loan
+        loan.borrower_email_display, name, message, loan=loan, link=link
     )
 
 
@@ -625,7 +732,7 @@ def notify_loan_renewed(loan):
     link = loan_link(loan)
     notify_user(loan.borrower, name, message, target=loan, link=link)
     send_email_address(
-        loan.borrower_email_display, name, message, loan=loan
+        loan.borrower_email_display, name, message, loan=loan, link=link
     )
 
 
@@ -640,7 +747,7 @@ def notify_loan_reminder(loan, overdue: bool = False):
     link = loan_link(loan)
     notify_user(loan.borrower, name, message, target=loan, link=link)
     send_email_address(
-        loan.borrower_email_display, name, message, loan=loan
+        loan.borrower_email_display, name, message, loan=loan, link=link
     )
 
 
@@ -649,12 +756,22 @@ def notify_item_lost(loan_item):
     loan = loan_item.loan
     name = f"Item marked lost on {loan.reference}"
     message = f"{loan_item.part} was marked lost."
-    link = loan_link(loan)
-    notify_user(loan.borrower, name, message, target=loan, link=link)
+
+    borrower_link = loan_link(loan)
+    notify_user(loan.borrower, name, message, target=loan, link=borrower_link)
     send_email_address(
-        loan.borrower_email_display, name, message, loan=loan
+        loan.borrower_email_display,
+        name,
+        message,
+        loan=loan,
+        link=borrower_link,
     )
-    managers = manager_users()
-    notify_users(managers, name, message, target=loan, link=link)
+
+    staff_link = staff_loan_link(loan)
+    managers = _unique_users(
+        manager_users(),
+        exclude_ids={loan.borrower_id} if loan.borrower_id else set(),
+    )
+    notify_users(managers, name, message, target=loan, link=staff_link)
     for user in managers:
-        send_email(user, name, message, loan=loan)
+        send_email(user, name, message, loan=loan, link=staff_link)

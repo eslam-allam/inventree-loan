@@ -231,6 +231,12 @@ def public_request_detail(request, token):
         ),
         public_token=token,
     )
+    staff_request_url = ""
+    if request.user.is_authenticated and (
+        request.user.pk != loan_request.requester_id
+    ):
+        if visible_requests(request.user).filter(pk=loan_request.pk).exists():
+            staff_request_url = get_native_request_url(loan_request.pk)
     return render(
         request,
         "inventree_loan/track_request.html",
@@ -249,6 +255,7 @@ def public_request_detail(request, token):
             "allow_anonymous_requests": bool(
                 get_setting("ALLOW_ANONYMOUS_REQUESTS", True)
             ),
+            "staff_request_url": staff_request_url,
         },
     )
 
@@ -460,8 +467,12 @@ def requests_view(request):
 
 @login_required
 def request_detail(request, pk):
-    """Redirect to the native request detail page."""
-    return redirect(get_native_request_url(pk))
+    """Redirect to the native request detail page, preserving query params."""
+    target = get_native_request_url(pk)
+    query = request.GET.urlencode()
+    if query:
+        target = f"{target}?{query}"
+    return redirect(target)
 
 
 @login_required
