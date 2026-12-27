@@ -166,7 +166,6 @@ def update_maintenance_dispatch(
 
     from .responsible import refresh_approval_status
 
-    previous_status = request.status
     refresh_approval_status(request)
     if request.status == LoanRequestStatus.FACILITIES_APPROVAL:
         from .notifications import (

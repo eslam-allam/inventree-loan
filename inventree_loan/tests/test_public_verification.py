@@ -4,11 +4,15 @@ import re
 from contextlib import contextmanager
 from datetime import timedelta
 from decimal import Decimal
+from io import StringIO
 from unittest.mock import patch
 
+from django.core.exceptions import ValidationError
+from django.core.management import call_command
 from django.utils import timezone
 from InvenTree.unit_test import InvenTreeAPITestCase
 from part.models import Part, PartCategory
+from plugin.registry import registry
 from stock.models import StockItem, StockLocation
 from stock.status_codes import StockStatus
 
@@ -18,10 +22,9 @@ from inventree_loan.models import (
 )
 from inventree_loan.tasks import purge_public_verifications
 
-TEST_SIGNATURE = "data:image/png;base64,AAAA"
-
-
 from .base import LoanPluginTestMixin
+
+TEST_SIGNATURE = "data:image/png;base64,AAAA"
 
 
 class PublicEmailVerificationTests(LoanPluginTestMixin, InvenTreeAPITestCase):
@@ -165,6 +168,102 @@ class PublicEmailVerificationTests(LoanPluginTestMixin, InvenTreeAPITestCase):
         self.assertEqual(reused.status_code, 400)
         self.assertIn("already been used", str(reused.data["detail"]))
         self.assertEqual(LoanRequest.objects.count(), 1)
+
+    def test_initial_submission_respects_per_email_cooldown(self):
+        with patch(
+            "inventree_loan.services.public_verification._generate_code",
+            side_effect=["111111", "222222"],
+        ):
+            with self.settings(), patch(
+                "InvenTree.tasks.offload_task"
+            ) as offload:
+                with self.captureOnCommitCallbacks(execute=True):
+                    first = self.submit()
+            self.assertEqual(first.status_code, 202, first.data)
+            self.assertEqual(offload.call_count, 1)
+            old = PublicRequestVerification.objects.get()
+
+            with self.settings(), patch(
+                "InvenTree.tasks.offload_task"
+            ) as offload:
+                with self.captureOnCommitCallbacks(execute=True):
+                    second = self.submit()
+            self.assertEqual(second.status_code, 429)
+            self.assertIn("retry_after_seconds", second.data)
+            offload.assert_not_called()
+            self.assertEqual(PublicRequestVerification.objects.count(), 1)
+
+            PublicRequestVerification.objects.filter(pk=old.pk).update(
+                sent_at=timezone.now() - timedelta(seconds=31)
+            )
+            with self.settings(), patch(
+                "InvenTree.tasks.offload_task"
+            ) as offload:
+                with self.captureOnCommitCallbacks(execute=True):
+                    third = self.submit()
+            self.assertEqual(third.status_code, 202, third.data)
+            self.assertEqual(offload.call_count, 1)
+            self.assertIn("222222", offload.call_args.args[2])
+            self.assertNotIn("111111", offload.call_args.args[2])
+            replacement = PublicRequestVerification.objects.get()
+            self.assertNotEqual(replacement.pk, old.pk)
+
+            with self.settings():
+                rejected = self.verify(old.token, "111111")
+            self.assertEqual(rejected.status_code, 400)
+            self.assertEqual(LoanRequest.objects.count(), 0)
+
+            with self.settings(), patch(
+                "InvenTree.tasks.offload_task"
+            ), self.captureOnCommitCallbacks(execute=True):
+                verified = self.verify(replacement.token, "222222")
+            self.assertEqual(verified.status_code, 201, verified.data)
+            self.assertEqual(LoanRequest.objects.count(), 1)
+
+    def test_invalid_payload_is_rejected_before_code_email(self):
+        self.part.active = False
+        self.part.save(update_fields=["active"])
+        with self.settings(), patch(
+            "InvenTree.tasks.offload_task"
+        ) as offload:
+            with self.captureOnCommitCallbacks(execute=True):
+                inactive = self.submit()
+        self.assertEqual(inactive.status_code, 400)
+        self.assertIn("lines", inactive.data)
+        self.assertEqual(PublicRequestVerification.objects.count(), 0)
+        offload.assert_not_called()
+
+        self.part.active = True
+        self.part.save(update_fields=["active"])
+        with self.settings(), patch(
+            "InvenTree.tasks.offload_task"
+        ) as offload:
+            with self.captureOnCommitCallbacks(execute=True):
+                unavailable = self.submit(
+                    lines=[{"part_id": self.part.pk, "quantity": 99}]
+                )
+        self.assertEqual(unavailable.status_code, 400)
+        self.assertIn("quantity", unavailable.data)
+        self.assertEqual(PublicRequestVerification.objects.count(), 0)
+        offload.assert_not_called()
+        self.assertEqual(LoanRequest.objects.count(), 0)
+
+    def test_verification_setting_requires_email_delivery(self):
+        plugin = registry.get_plugin("loan")
+        plugin.set_setting("ENABLE_EMAIL", False)
+        with self.assertRaises(ValidationError):
+            plugin.set_setting("REQUIRE_PUBLIC_EMAIL_VERIFICATION", True)
+        self.assertFalse(
+            bool(
+                plugin.get_setting(
+                    "REQUIRE_PUBLIC_EMAIL_VERIFICATION",
+                    backup_value=False,
+                )
+            )
+        )
+        plugin.set_setting("ENABLE_EMAIL", True)
+        plugin.set_setting("REQUIRE_PUBLIC_EMAIL_VERIFICATION", True)
+        self.assertTrue(plugin.get_setting("REQUIRE_PUBLIC_EMAIL_VERIFICATION"))
 
     def test_email_disabled_rejects_verification_submission(self):
         with self.settings(verification=True, email=False), patch(
@@ -315,6 +414,20 @@ class PublicEmailVerificationTests(LoanPluginTestMixin, InvenTreeAPITestCase):
         self.assertFalse(
             PublicRequestVerification.objects.filter(pk=consumed.pk).exists()
         )
+
+        out = StringIO()
+        call_command("purge_public_verifications", stdout=out)
+        self.assertIn("Purged 0 public request verification record(s).", out.getvalue())
+
+    def test_signed_in_public_form_uses_account_request_endpoint(self):
+        response = self.client.get("/plugin/loan/request/")
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "accountRequestAllowed: true")
+
+        self.logout()
+        response = self.client.get("/plugin/loan/request/")
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "accountRequestAllowed: false")
 
     def test_public_form_announces_verification_requirement(self):
         self.logout()

@@ -1,6 +1,5 @@
 from django.db import migrations
 
-
 LEGACY_SETTINGS = {
     "PUBLIC_FIELD_PHONE": "phone",
     "PUBLIC_FIELD_ORGANIZATION": "organization",

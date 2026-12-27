@@ -21,6 +21,8 @@ from inventree_loan.models import (
 )
 from inventree_loan.services.requests import create_request
 
+from .base import LoanPluginTestMixin
+
 TEST_SIGNATURE = "data:image/png;base64,AAAA"
 
 
@@ -35,9 +37,6 @@ def fake_setting(part=True, stock=False, policy="both"):
         return default
 
     return _setting
-
-
-from .base import LoanPluginTestMixin
 
 
 class ResponsibleApprovalTests(LoanPluginTestMixin, InvenTreeAPITestCase):
@@ -150,6 +149,53 @@ class ResponsibleApprovalTests(LoanPluginTestMixin, InvenTreeAPITestCase):
     def _set_stock_owner(self, owner):
         self.stock_item.owner = owner
         self.stock_item.save(update_fields=["owner"])
+
+    def test_needs_my_approval_requires_allocation_and_precedence(self):
+        self._approve()
+        self.request.refresh_from_db()
+        self.assertEqual(
+            self.request.status, LoanRequestStatus.RESPONSIBLE_APPROVAL
+        )
+
+        self.client.force_authenticate(user=self.owner_user)
+        unallocated = self.client.get(
+            "/plugin/loan/api/requests/?approval=needs_me"
+        )
+        self.assertEqual(unallocated.data["total"], 0)
+        stats = self.client.get("/plugin/loan/api/stats/")
+        self.assertEqual(stats.data["needs_my_approval_requests"], 0)
+
+        self.client.force_authenticate(user=self.approver)
+        self._allocate()
+        self.client.force_authenticate(user=self.owner_user)
+        allocated = self.client.get(
+            "/plugin/loan/api/requests/?approval=needs_me"
+        )
+        self.assertEqual(allocated.data["total"], 1)
+
+    def test_needs_my_approval_respects_stock_owner_precedence(self):
+        stock_user = get_user_model().objects.create_user(
+            username="stock-owner-filter", password="password"
+        )
+        stock_owner = self._owner_for(stock_user)
+        self._set_stock_owner(stock_owner)
+        self._set_policy(part=True, stock=True, policy="stock_owner")
+        self._approve()
+        self.client.force_authenticate(user=self.approver)
+        self._allocate()
+
+        self.client.force_authenticate(user=self.owner_user)
+        part_precedence = self.client.get(
+            "/plugin/loan/api/requests/?approval=needs_me"
+        )
+        self.assertEqual(part_precedence.data["total"], 0)
+        self.client.force_authenticate(user=stock_user)
+        stock_precedence = self.client.get(
+            "/plugin/loan/api/requests/?approval=needs_me"
+        )
+        self.assertEqual(stock_precedence.data["total"], 1)
+        stats = self.client.get("/plugin/loan/api/stats/")
+        self.assertEqual(stats.data["needs_my_approval_requests"], 1)
 
     def test_needs_my_approval_filter_and_stats(self):
         self._approve()

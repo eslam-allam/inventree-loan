@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import importlib
+
+from django.conf import settings
+from django.urls import clear_url_caches
 from plugin.models import PluginConfig
-from plugin.registry import registry
 
 
 class LoanPluginTestMixin:
@@ -18,4 +21,6 @@ class LoanPluginTestMixin:
         if not config.active:
             config.active = True
             config.save(no_reload=True)
-        registry._update_urls()
+        clear_url_caches()
+        importlib.reload(importlib.import_module(settings.ROOT_URLCONF))
+        clear_url_caches()

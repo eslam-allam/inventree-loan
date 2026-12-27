@@ -10,8 +10,6 @@ from part.models import Part, PartCategory
 from stock.models import StockItem, StockLocation
 from stock.status_codes import StockStatus
 
-TEST_SIGNATURE = "data:image/png;base64,AAAA"
-
 from inventree_loan.models import (
     Loan,
     LoanItem,
@@ -27,8 +25,9 @@ from inventree_loan.services.checkout import checkout_request
 from inventree_loan.services.pickups import mark_ready_for_pickup
 from inventree_loan.services.returns import return_item
 
-
 from .base import LoanPluginTestMixin
+
+TEST_SIGNATURE = "data:image/png;base64,AAAA"
 
 
 class LoanCheckoutServiceTests(LoanPluginTestMixin, InvenTreeTestCase):

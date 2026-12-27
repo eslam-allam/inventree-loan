@@ -272,12 +272,40 @@ also need the normal InvenTree stock change role.
 4. Accept the responsibility statement and sign in the signature box.
 5. Send the request. If **Require public email verification** is enabled, a
    single-use 6-digit code is emailed and must be entered before the request is
-   created; codes expire after 10 minutes, allow five attempts, and can be
-   resent after a 30-second cooldown. Expired and consumed codes are purged
-   automatically every 15 minutes. Email verification requires **Enable email
-   delivery** and working InvenTree email/SMTP settings.
+   created; codes expire after 10 minutes, allow five attempts, and both new
+   submissions and resends have a 30-second per-email cooldown. The pending
+   payload is validated for part availability/category rules before a code is
+   sent, and an older pending code is replaced when a new one is issued.
+   Signed-in users who are allowed to use the account request endpoint skip
+   verification and create account-linked requests. Email verification
+   requires **Enable email delivery** and working InvenTree email/SMTP settings;
+   the verification setting cannot be enabled while email delivery is disabled.
 6. The confirmation includes a secret tracking link.
 7. Approvers receive an in-app notification (and email if enabled).
+
+#### Public request verification API and operations
+
+- `POST /plugin/loan/api/public/requests/` validates the payload and returns
+  `202` with `verification_id`, `email`, `expires_in_seconds` and
+  `resend_after_seconds` (no request is created yet).
+- `POST /plugin/loan/api/public/requests/verify/` accepts `verification_id`
+  and `code`; the request is created only after a valid, unused code.
+- `POST /plugin/loan/api/public/requests/verify/resend/` accepts
+  `verification_id` and sends a new code after the cooldown.
+- Verification email delivery failures are logged by the background task.
+- Expired and consumed verification rows are purged by the scheduled
+  `purge_public_verifications` task every 15 minutes when InvenTree's plugin
+  scheduler is enabled. Run it manually with:
+  `python manage.py purge_public_verifications`.
+
+#### Upgrading from pre-0.14.3
+
+Back up the database before upgrading. Migration `0014` snapshots approval
+settings on requests and preserves active responsible-owner and facilities
+approval gates for in-flight requests while leaving older pending requests
+ungated. Migration `0015` adds the public verification table. Earlier migration
+dependencies use `stock.__first__` so fresh installs work on both InvenTree 1.6
+and 1.7.
 
 ### Allocate stock
 
@@ -525,7 +553,7 @@ The scanner accepts:
 | Lock loaned stock items | on | Block core edits/moves/allocations |
 | Hide borrower details from requesters | on | Privacy for scanned items |
 | Enable email delivery | off | Gate for all loan emails, including notifications and verification codes; also configure InvenTree email/SMTP |
-| Require public email verification | off | Anonymous requesters confirm a 10-minute one-time email code before the request is created (requires Enable email delivery) |
+| Require public email verification | off | Anonymous requesters confirm a 10-minute one-time email code before the request is created (enable Enable email delivery first; 30-second submission/resend cooldown) |
 | Email from address | — | Optional sender override |
 | Email link base URL | — | Absolute base URL for links in emails; falls back to the request host or InvenTree `SITE_URL` |
 | Loan QR prefix | `LOAN:` | Accepted prefix before QR token |

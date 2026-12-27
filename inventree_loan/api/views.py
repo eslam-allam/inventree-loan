@@ -12,6 +12,7 @@ from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db.models import (
     Count,
     DecimalField,
+    Exists,
     ExpressionWrapper,
     F,
     OuterRef,
@@ -35,7 +36,6 @@ from rest_framework.views import APIView
 
 from ..config import (
     get_frontend_base,
-    get_public_field_config,
     get_public_request_url,
     get_setting,
     require_public_email_verification,
@@ -75,19 +75,15 @@ from ..services.allocation import (
 )
 from ..services.barcode import generate_qr_svg, generate_qr_svg_payload, resolve_barcode
 from ..services.checkout import checkout_direct, checkout_request
-from ..services.requests import (
-    approve_request,
-    cancel_request,
-    catalog_categories,
-    catalog_parts,
-    create_request,
-    part_availability,
-    part_availability_bulk,
-    part_detail,
-    reject_request,
+from ..services.custom_fields import custom_field_values
+from ..services.maintenance import (
+    approve_facilities,
+    facilities_approval_pending,
+    facilities_approval_required,
+    update_maintenance_dispatch,
+    user_can_approve_facilities,
 )
 from ..services.pickups import mark_ready_for_pickup
-from ..services.custom_fields import custom_field_values
 from ..services.public_verification import (
     PublicVerificationError,
     create_public_request,
@@ -96,12 +92,15 @@ from ..services.public_verification import (
     verification_timing,
     verify_public_request,
 )
-from ..services.maintenance import (
-    approve_facilities,
-    facilities_approval_pending,
-    facilities_approval_required,
-    update_maintenance_dispatch,
-    user_can_approve_facilities,
+from ..services.requests import (
+    approve_request,
+    cancel_request,
+    catalog_categories,
+    catalog_parts,
+    create_request,
+    part_availability_bulk,
+    part_detail,
+    reject_request,
 )
 from ..services.responsible import (
     approve_owner_approvals,
@@ -111,13 +110,13 @@ from ..services.responsible import (
     stock_approval_required,
 )
 from ..services.returns import mark_lost, renew_loan, return_loan
-from ..services.statuses import availability_payload, save_excluded_stock_statuses
 from ..services.setup import (
     ensure_setup,
     get_loan_location,
     get_on_loan_status,
     is_configured,
 )
+from ..services.statuses import availability_payload, save_excluded_stock_statuses
 from ..throttling import LoanAnonRateThrottle
 from .serializers import (
     ApproveSerializer,
@@ -134,9 +133,9 @@ from .serializers import (
     PublicRequestVerifySerializer,
     ReadyForPickupSerializer,
     RenewSerializer,
-    ResponsibleApprovalSerializer,
     RequestAllocateSerializer,
     RequestCreateSerializer,
+    ResponsibleApprovalSerializer,
     ReturnSerializer,
     ScanSerializer,
     StaffCreateSerializer,
@@ -272,37 +271,78 @@ def _request_list_queryset(user):
     )
 
 
+def _annotated_request_lines():
+    """Return request lines annotated with their allocated quantity."""
+    allocation_totals = (
+        LoanRequestAllocation.objects.filter(line=OuterRef("pk"))
+        .values("line")
+        .annotate(total=Sum("quantity"))
+        .values("total")[:1]
+    )
+    decimal_field = DecimalField(max_digits=15, decimal_places=5)
+    return LoanRequestLine.objects.annotate(
+        allocated_total=Coalesce(
+            Subquery(allocation_totals, output_field=decimal_field),
+            Value(Decimal("0"), output_field=decimal_field),
+            output_field=decimal_field,
+        )
+    )
+
+
 def _needs_my_approval_filter(user) -> Q:
-    """Return the filter for requests with a pending approval for this user."""
+    """Return requests with an actionable pending approval for this user."""
     condition = Q(pk__in=[])
     if user is None or not getattr(user, "is_authenticated", False):
         return condition
 
     owner_ids = responsible_owner_ids_for_user(user)
     if owner_ids:
-        condition |= Q(
-            status="responsible_approval",
-            require_responsible_approval=True,
-            lines__responsible_owner_id__in=owner_ids,
-            lines__approved_quantity__gt=0,
-            lines__responsible_approved_at__isnull=True,
+        stock_owner_precedence = Exists(
+            LoanRequestAllocation.objects.filter(
+                line=OuterRef("pk"),
+                line__request__require_stock_owner_approval=True,
+                line__request__stock_owner_approval_policy="stock_owner",
+                stock_owner__isnull=False,
+            )
         )
-        condition |= Q(
-            status="responsible_approval",
-            require_stock_owner_approval=True,
-            lines__approved_quantity__gt=0,
-            lines__allocations__stock_owner_id__in=owner_ids,
-            lines__allocations__quantity__gt=0,
-            lines__allocations__stock_owner_approved_at__isnull=True,
+        pending_part_lines = (
+            _annotated_request_lines()
+            .filter(
+                request=OuterRef("pk"),
+                request__require_responsible_approval=True,
+                approved_quantity__gt=0,
+                responsible_owner_id__in=owner_ids,
+                responsible_approved_at__isnull=True,
+                allocated_total__gte=F("approved_quantity"),
+            )
+            .filter(~Q(stock_owner_precedence))
+        )
+        pending_stock_lines = _annotated_request_lines().filter(
+            request=OuterRef("pk"),
+            request__require_stock_owner_approval=True,
+            approved_quantity__gt=0,
+            allocated_total__gte=F("approved_quantity"),
+            allocations__quantity__gt=0,
+            allocations__stock_owner_id__in=owner_ids,
+            allocations__stock_owner_approved_at__isnull=True,
+        )
+        condition |= Q(status="responsible_approval") & (
+            Q(Exists(pending_part_lines)) | Q(Exists(pending_stock_lines))
         )
     if user_can_approve_facilities(user):
+        unallocated_lines = Exists(
+            _annotated_request_lines().filter(
+                request=OuterRef("pk"),
+                allocated_total__lt=F("approved_quantity"),
+            )
+        )
         condition |= Q(
             status="facilities_approval",
             require_facilities_approval=True,
             is_external_maintenance=True,
             supplier__isnull=False,
             facilities_approved_at__isnull=True,
-        )
+        ) & ~Q(unallocated_lines)
     return condition
 
 
@@ -731,7 +771,6 @@ def _request_data(request: LoanRequest, user) -> dict:
         line.pk for line in lines if part_approval_required(line)
     }
     pending_part_ids = {line.pk for line in pending_parts}
-    pending_stock_ids = {allocation.pk for allocation in pending_stock}
     stock_required = [
         allocation
         for line in lines
@@ -1164,7 +1203,6 @@ class PublicPartImageView(APIView):
         from pathlib import Path
 
         from django.http import FileResponse
-
         from part.models import Part
 
         from ..config import get_loanable_category
@@ -1182,7 +1220,7 @@ class PublicPartImageView(APIView):
         try:
             path = Path(part.image.path)
         except Exception:
-            raise Http404
+            raise Http404 from None
         if not path.is_file():
             raise Http404
         content_type = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
@@ -1262,6 +1300,8 @@ class PublicRequestCreateView(APIView):
                 verification = create_public_verification(data)
             except PublicVerificationError as exc:
                 return _public_verification_error_response(exc)
+            except DjangoValidationError as exc:
+                raise ValidationError(_drf_error(exc)) from None
             return Response(
                 {
                     "verification_required": True,
@@ -1400,7 +1440,7 @@ class PublicRequestQRCodeView(APIView):
     throttle_classes = []
 
     def get(self, request, token):
-        loan_request = get_object_or_404(LoanRequest, public_token=token)
+        get_object_or_404(LoanRequest, public_token=token)
         url = request.build_absolute_uri(
             reverse("plugin:loan:public_request_detail", args=[token])
         )

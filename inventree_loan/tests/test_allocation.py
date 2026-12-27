@@ -29,10 +29,9 @@ from inventree_loan.services.requests import (
     part_availability,
 )
 
-TEST_SIGNATURE = "data:image/png;base64,AAAA"
-
-
 from .base import LoanPluginTestMixin
+
+TEST_SIGNATURE = "data:image/png;base64,AAAA"
 
 
 class LoanAllocationTests(LoanPluginTestMixin, InvenTreeTestCase):

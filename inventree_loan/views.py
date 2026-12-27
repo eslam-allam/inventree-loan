@@ -35,20 +35,17 @@ from .permissions import (
 )
 from .selectors import (
     loan_with_items,
-    request_with_lines,
-    visible_loans,
     visible_requests,
 )
-from .services.custom_fields import custom_field_values, public_custom_fields
 from .services.barcode import (
     generate_qr_svg_payload,
     pickup_payload,
     stock_item_qr_payload,
 )
+from .services.custom_fields import custom_field_values, public_custom_fields
 from .services.requests import catalog_categories, catalog_part_count
 from .services.setup import is_configured
 from .utils import local_today
-
 
 #: Directory containing the plugin's bundled static assets.
 _ASSET_DIR = Path(__file__).resolve().parent / "static"
@@ -152,7 +149,16 @@ def _render_request_new(request):
         custom_fields=public_custom_fields(),
     )
     # The public form is available to everyone; the old group restriction only
-    # applies to the authenticated account pages.
+    # applies to the authenticated account pages. Keep a separate flag for
+    # whether the signed-in account can post to the account request endpoint.
+    context["account_request_allowed"] = bool(
+        request.user.is_authenticated
+        and (
+            context["is_manager"]
+            or context["is_desk"]
+            or context["can_request"]
+        )
+    )
     context["can_request"] = True
 
     from company.models import Company

@@ -97,7 +97,6 @@ def custom_field_values(loan_request, include_inactive: bool = True) -> list[dic
         return []
 
     definitions = list(LoanRequestCustomField.objects.all())
-    definitions_by_key = {definition.key: definition for definition in definitions}
     results = []
     seen = set()
 

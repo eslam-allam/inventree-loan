@@ -13,7 +13,6 @@ from inventree_loan.permissions import (
     is_manager,
 )
 
-
 from .base import LoanPluginTestMixin
 
 

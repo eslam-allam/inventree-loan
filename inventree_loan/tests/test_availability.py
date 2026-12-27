@@ -34,11 +34,10 @@ from inventree_loan.services.statuses import (
     status_exclusions,
 )
 
+from .base import LoanPluginTestMixin
+
 TEST_SIGNATURE = "data:image/png;base64,AAAA"
 CUSTOM_STATUS_KEY = 1001
-
-
-from .base import LoanPluginTestMixin
 
 
 class LoanAvailabilityTests(LoanPluginTestMixin, InvenTreeTestCase):

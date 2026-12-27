@@ -57,6 +57,18 @@ def connect_signals():
             weak=False,
         )
 
+    try:
+        plugin_setting = apps.get_model("plugin", "PluginSetting")
+    except LookupError:  # pragma: no cover
+        plugin_setting = None
+    if plugin_setting is not None:
+        pre_save.connect(
+            _public_verification_email_guard,
+            sender=plugin_setting,
+            dispatch_uid="inventree_loan_public_verification_email_guard",
+            weak=False,
+        )
+
 
 def _order_allocation_guard(sender, instance, **kwargs):
     """Block allocations against loaned stock items."""
@@ -66,3 +78,39 @@ def _order_allocation_guard(sender, instance, **kwargs):
 def _build_item_guard(sender, instance, **kwargs):
     """Block build allocations against loaned stock items."""
     _guard(getattr(instance, "stock_item_id", None))
+
+
+def _setting_truthy(value) -> bool:
+    if isinstance(value, bool):
+        return value
+    return str(value or "").strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _public_verification_email_guard(sender, instance, **kwargs):
+    """Do not allow public email verification while email is disabled."""
+    if str(getattr(instance, "key", "")).upper() != (
+        "REQUIRE_PUBLIC_EMAIL_VERIFICATION"
+    ):
+        return
+    if not _setting_truthy(getattr(instance, "value", "")):
+        return
+    plugin = getattr(instance, "plugin", None)
+    if plugin is None or plugin.key != "loan":
+        return
+    from plugin.models import PluginSetting
+
+    try:
+        enabled = PluginSetting.get_setting(
+            "ENABLE_EMAIL", plugin=plugin, backup_value=False
+        )
+    except (OperationalError, ProgrammingError):  # pragma: no cover
+        return
+    if not _setting_truthy(enabled):
+        raise ValidationError(
+            {
+                "value": _(
+                    "Enable email delivery before enabling public email "
+                    "verification."
+                )
+            }
+        )

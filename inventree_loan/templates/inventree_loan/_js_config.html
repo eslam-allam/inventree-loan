@@ -9,7 +9,8 @@ window.LOAN = {
         authenticated: {{ is_authenticated|yesno:"true,false" }},
         isManager: {{ is_manager|yesno:"true,false" }},
         isDesk: {{ is_desk|yesno:"true,false" }},
-        isAdmin: {{ is_admin|yesno:"true,false" }}
+        isAdmin: {{ is_admin|yesno:"true,false" }},
+        accountRequestAllowed: {{ account_request_allowed|default:False|yesno:"true,false" }}
     },
     publicMode: {{ public_mode|default:False|yesno:"true,false" }},
     categories: [

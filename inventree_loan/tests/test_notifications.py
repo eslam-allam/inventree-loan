@@ -34,6 +34,8 @@ from inventree_loan.services.notifications import (
 )
 from inventree_loan.tasks import send_email_task
 
+from .base import LoanPluginTestMixin
+
 BASE_URL = "https://inventory.example.test"
 
 
@@ -46,9 +48,6 @@ def email_settings(enabled=True):
         return default
 
     return _setting
-
-
-from .base import LoanPluginTestMixin
 
 
 class NotificationEmailTests(LoanPluginTestMixin, InvenTreeTestCase):
@@ -175,6 +174,25 @@ class NotificationEmailTests(LoanPluginTestMixin, InvenTreeTestCase):
                 "to@example.test",
             )
         smtp.assert_not_called()
+
+    def test_email_task_logs_delivery_failure(self):
+        with patch(
+            "inventree_loan.tasks.get_setting",
+            side_effect=email_settings(enabled=True),
+        ), patch(
+            "django.core.mail.send_mail",
+            side_effect=RuntimeError("smtp down"),
+        ), patch("inventree_loan.tasks.logger.exception") as logged:
+            send_email_task(
+                "Subject",
+                "Body",
+                "from@example.test",
+                "to@example.test",
+            )
+        logged.assert_called_once()
+        self.assertEqual(logged.call_args.args[0], "loan_email_delivery_failed")
+        self.assertEqual(logged.call_args.kwargs["recipient"], "to@example.test")
+        self.assertEqual(logged.call_args.kwargs["subject"], "Subject")
 
     def test_manager_email_for_anonymous_request_uses_native_link(self):
         expected = (

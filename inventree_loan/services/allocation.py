@@ -163,13 +163,12 @@ def auto_allocate_request(request: LoanRequest, actor) -> LoanRequest:
         notes="Automatic stock allocation",
     )
     _refresh_ready_status(request)
+    from .maintenance import reset_facilities_approval
     from .notifications import (
         notify_request_awaiting_responsible,
         notify_stock_owners_requested,
     )
     from .responsible import pending_stock_allocations, refresh_approval_status
-
-    from .maintenance import reset_facilities_approval
 
     reset_facilities_approval(request)
     previous_status = request.status
@@ -326,13 +325,12 @@ def add_allocation(
         created_by=actor,
     )
     _validate_line_allocations(line)
+    from .maintenance import reset_facilities_approval
     from .notifications import (
         notify_request_awaiting_responsible,
         notify_stock_owners_requested,
     )
     from .responsible import refresh_approval_status
-
-    from .maintenance import reset_facilities_approval
 
     reset_facilities_approval(request)
     previous_status = request.status

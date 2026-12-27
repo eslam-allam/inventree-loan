@@ -319,7 +319,9 @@ class InvenTreeLoanPlugin(
                 "Anonymous public requesters must confirm a one-time code "
                 "emailed to them before the request is created. Requires "
                 "Enable email delivery and working InvenTree email/SMTP "
-                "configuration. Codes expire after 10 minutes and are single-use."
+                "configuration; enable email delivery first. Codes expire "
+                "after 10 minutes, are single-use, and have a 30-second "
+                "cooldown for new submissions and resends."
             ),
             "default": False,
             "validator": bool,

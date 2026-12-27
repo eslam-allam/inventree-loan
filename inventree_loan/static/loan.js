@@ -445,7 +445,10 @@
         const maintenanceReference = $('[data-maintenance-reference]', root);
         const signatureSection = $('[data-signature-section]', root);
         const staffForm = Boolean(
-            L.user?.authenticated && (L.user.isManager || L.user.isDesk)
+            L.user?.authenticated &&
+                (L.user.isManager ||
+                    L.user.isDesk ||
+                    L.user.accountRequestAllowed)
         );
         const submit = $('[data-request-submit]', root);
         const errorBox = $('[data-request-error]', root);

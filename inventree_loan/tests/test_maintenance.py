@@ -20,6 +20,8 @@ from inventree_loan.models import (
 )
 from inventree_loan.services.setup import ensure_maintenance_status
 
+from .base import LoanPluginTestMixin
+
 TEST_SIGNATURE = "data:image/png;base64,AAAA"
 
 
@@ -34,9 +36,6 @@ def maintenance_settings(group, enabled=True):
         return default
 
     return _setting
-
-
-from .base import LoanPluginTestMixin
 
 
 class MaintenanceDispatchTests(LoanPluginTestMixin, InvenTreeAPITestCase):
@@ -153,6 +152,13 @@ class MaintenanceDispatchTests(LoanPluginTestMixin, InvenTreeAPITestCase):
     def test_needs_my_approval_filter_and_stats(self):
         self._maintenance()
         self._approve()
+
+        self.client.force_authenticate(user=self.facilities_user)
+        before_allocation = self.client.get(
+            "/plugin/loan/api/requests/?approval=needs_me"
+        )
+        self.assertEqual(before_allocation.data["total"], 0)
+
         self.client.force_authenticate(user=self.approver)
         self._allocate()
 

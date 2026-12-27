@@ -26,7 +26,6 @@ def responsible_owner_ids_for_user(user) -> set[int]:
         return set()
 
     from django.contrib.contenttypes.models import ContentType
-
     from users.models import Owner
 
     owner_ids = set()
@@ -244,7 +243,6 @@ def approve_owner_approvals(
     if not owner_ids:
         raise PermissionDenied("You are not responsible for any request items")
 
-    lines = list(request.lines.all())
     pending_parts = pending_part_lines(request)
     pending_stock = pending_stock_allocations(request)
     part_ids = _parse_ids(line_ids)

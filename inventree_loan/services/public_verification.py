@@ -174,6 +174,37 @@ def _send_code(verification: PublicRequestVerification, code: str) -> None:
     )
 
 
+def _validate_payload(payload: dict) -> None:
+    """Validate that a pending payload can become a request right now."""
+    from .requests import validate_anonymous_request
+
+    validate_anonymous_request(
+        payload.get("lines", []),
+        purpose=payload.get("purpose", ""),
+        needed_by=_parse_date(payload.get("needed_by")),
+        return_by=_parse_date(payload.get("return_by")),
+        notes=payload.get("notes", ""),
+        responsibility_ack=payload.get("responsibility_ack", False),
+        requester_name=payload.get("requester_name", ""),
+        requester_email=payload.get("requester_email", ""),
+        signature=payload.get("signature", ""),
+        purpose_required=get_public_field_config().get("purpose") == "required",
+        custom_fields=payload.get("custom_fields", {}) or {},
+    )
+
+
+def _cooldown_error(remaining_seconds: float) -> PublicVerificationError:
+    wait = max(int(math.ceil(remaining_seconds)), 1)
+    return PublicVerificationError(
+        _(
+            "Please wait %(seconds)s seconds before requesting another code."
+        )
+        % {"seconds": wait},
+        status_code=429,
+        retry_after_seconds=wait,
+    )
+
+
 def create_public_verification(data: dict) -> PublicRequestVerification:
     """Store a pending public request and email its one-time code."""
     _require_email_delivery()
@@ -181,23 +212,40 @@ def create_public_verification(data: dict) -> PublicRequestVerification:
     if not email:
         raise PublicVerificationError(_("Enter your email address."))
     payload = _serialize_payload(data)
-    code = _generate_code()
+    _validate_payload(payload)
     now = timezone.now()
+    error = None
+    verification = None
     with transaction.atomic():
-        # Only the newest code for an email address should stay valid.
-        PublicRequestVerification.objects.filter(
-            email__iexact=email,
-            consumed_at__isnull=True,
-            expires_at__gt=now,
-        ).update(expires_at=now)
-        verification = PublicRequestVerification.objects.create(
-            email=email,
-            code_hash=make_password(code),
-            payload=payload,
-            expires_at=now + CODE_TTL,
-            sent_at=now,
+        existing = (
+            PublicRequestVerification.objects.select_for_update()
+            .filter(email__iexact=email, consumed_at__isnull=True)
+            .order_by("-sent_at")
+            .first()
         )
-        _send_code(verification, code)
+        remaining = (
+            (existing.sent_at + RESEND_COOLDOWN - now).total_seconds()
+            if existing is not None
+            else 0
+        )
+        if remaining > 0:
+            error = _cooldown_error(remaining)
+        else:
+            # Replace any older pending codes for this email address.
+            PublicRequestVerification.objects.filter(
+                email__iexact=email, consumed_at__isnull=True
+            ).delete()
+            code = _generate_code()
+            verification = PublicRequestVerification.objects.create(
+                email=email,
+                code_hash=make_password(code),
+                payload=payload,
+                expires_at=now + CODE_TTL,
+                sent_at=now,
+            )
+            _send_code(verification, code)
+    if error is not None:
+        raise error
     return verification
 
 
@@ -225,16 +273,7 @@ def resend_public_verification(token) -> PublicRequestVerification:
                 verification.sent_at + RESEND_COOLDOWN - now
             ).total_seconds()
             if remaining > 0:
-                wait = max(int(math.ceil(remaining)), 1)
-                error = PublicVerificationError(
-                    _(
-                        "Please wait %(seconds)s seconds before requesting "
-                        "another code."
-                    )
-                    % {"seconds": wait},
-                    status_code=429,
-                    retry_after_seconds=wait,
-                )
+                error = _cooldown_error(remaining)
             else:
                 code = _generate_code()
                 verification.code_hash = make_password(code)

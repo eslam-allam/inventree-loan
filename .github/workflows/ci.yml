@@ -30,12 +30,12 @@ jobs:
       matrix: ${{ steps.versions.outputs.matrix }}
     steps:
       - name: Check out plugin
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ inputs.ref || github.sha }}
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: "3.12"
 
@@ -124,17 +124,17 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Check out plugin
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ inputs.ref || github.sha }}
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: "3.12"
 
       - name: Set up Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: "20"
 
@@ -144,7 +144,7 @@ jobs:
       - name: Python syntax and lint
         run: |
           python -m compileall -q inventree_loan
-          ruff check inventree_loan --select E9,F63,F7,F82
+          ruff check inventree_loan
 
       - name: JavaScript syntax
         run: |
@@ -177,13 +177,13 @@ jobs:
       INVENTREE_STATIC_ROOT: ${{ github.workspace }}/inventree-data/static
     steps:
       - name: Check out plugin
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ inputs.ref || github.sha }}
           path: plugin
 
       - name: Check out InvenTree ${{ matrix.inventree_version }}
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: inventree/InvenTree
           ref: ${{ matrix.inventree_version }}
@@ -191,12 +191,12 @@ jobs:
           fetch-depth: 1
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: "3.12"
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v6
+        uses: astral-sh/setup-uv@v10.4.2
         with:
           version: "latest"
           enable-cache: true

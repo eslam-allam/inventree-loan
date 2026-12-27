@@ -4,11 +4,14 @@ from __future__ import annotations
 
 from datetime import timedelta
 
+import structlog
 from django.utils import timezone
 
 from .config import get_setting
 from .models import Loan, LoanEvent, LoanEventType, LoanStatus
 from .services.notifications import notify_loan_reminder
+
+logger = structlog.get_logger("inventree_loan")
 
 
 def refresh_overdue_statuses() -> int:
@@ -82,7 +85,12 @@ def send_email_task(subject: str, body: str, from_email: str, recipient: str) ->
             body,
             from_email,
             [recipient],
-            fail_silently=True,
+            fail_silently=False,
         )
-    except Exception:  # pragma: no cover - email must never break a task
-        pass
+    except Exception as exc:
+        logger.exception(
+            "loan_email_delivery_failed",
+            subject=subject,
+            recipient=recipient,
+            error=str(exc),
+        )

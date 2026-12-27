@@ -687,6 +687,65 @@ def _check_active_loan_limit(user):
         )
 
 
+def validate_anonymous_request(
+    lines: list[dict],
+    *,
+    purpose: str = "",
+    needed_by: date | None = None,
+    return_by: date | None = None,
+    notes: str = "",
+    responsibility_ack: bool = False,
+    requester_name: str = "",
+    requester_email: str = "",
+    signature: str = "",
+    purpose_required: bool = True,
+    custom_fields: dict | None = None,
+) -> None:
+    """Validate an anonymous public request without creating any records."""
+    from django.core.validators import validate_email
+
+    from .custom_fields import normalize_custom_fields
+
+    requester_name = (requester_name or "").strip()
+    requester_email = (requester_email or "").strip()
+    if not requester_name:
+        raise ValidationError({"requester_name": _("Enter your name")})
+    if not requester_email:
+        raise ValidationError({"requester_email": _("Enter your email address")})
+    try:
+        validate_email(requester_email)
+    except Exception:
+        raise ValidationError(
+            {"requester_email": _("Enter a valid email address")}
+        ) from None
+
+    if get_setting("REQUIRE_RESPONSIBILITY_ACK", True) and not responsibility_ack:
+        raise ValidationError(
+            {
+                "responsibility_ack": _(
+                    "Please acknowledge the loan responsibility statement"
+                )
+            }
+        )
+    if purpose_required and not (purpose or "").strip():
+        raise ValidationError({"purpose": _("Please describe the purpose of the loan")})
+
+    require_signature = bool(get_setting("REQUIRE_REQUEST_SIGNATURE", True))
+    clean_signature(signature, required=require_signature)
+    for raw in lines:
+        if raw.get("stock_item") or raw.get("stock_item_id"):
+            raise ValidationError(
+                {
+                    "lines": _(
+                        "Choose a part; the loan desk assigns the stock item"
+                    )
+                }
+            )
+    normalize_custom_fields(custom_fields)
+    _validate_lines(lines)
+    _validate_dates(needed_by, return_by)
+
+
 @transaction.atomic
 def create_request(
     user,
@@ -726,6 +785,7 @@ def create_request(
                 "External maintenance requests require loan staff"
             )
         from company.models import Company
+
         from ..config import get_facilities_group
         from .setup import is_maintenance_configured
 

@@ -460,11 +460,6 @@ class LoanPickup(LoanBaseModel):
     def __str__(self) -> str:
         return self.reference or f"Pickup #{self.pk}"
 
-    @property
-    def display_name(self) -> str:
-        """Human-friendly box name, falling back to the generated reference."""
-        return (self.name or "").strip() or self.reference
-
     def save(self, *args, **kwargs):
         """Assign a human-readable reference after the first save."""
         super().save(*args, **kwargs)
@@ -472,6 +467,11 @@ class LoanPickup(LoanBaseModel):
             year = local_today().year
             self.reference = f"{self.REFERENCE_PREFIX}-{year}-{self.pk:05d}"
             type(self).objects.filter(pk=self.pk).update(reference=self.reference)
+
+    @property
+    def display_name(self) -> str:
+        """Human-friendly box name, falling back to the generated reference."""
+        return (self.name or "").strip() or self.reference
 
 
 class LoanRequestCustomField(LoanBaseModel):
@@ -510,25 +510,6 @@ class LoanRequestCustomField(LoanBaseModel):
     def __str__(self) -> str:
         return self.label or self.key
 
-    def clean(self):
-        """Validate the immutable key and dropdown options."""
-        super().clean()
-        key = (self.key or "").strip().lower()
-        if key and not re.fullmatch(r"[a-z][a-z0-9_]*", key):
-            raise ValidationError(
-                {"key": _("Use lowercase letters, numbers and underscores")}
-            )
-        options = self.options
-        if self.field_type == LoanCustomFieldType.SELECT:
-            if not isinstance(options, list) or not any(
-                str(option).strip() for option in options
-            ):
-                raise ValidationError(
-                    {"options": _("Add at least one dropdown option")}
-                )
-        elif options:
-            self.options = []
-
     def save(self, *args, **kwargs):
         """Generate a unique key from the label when none is supplied."""
         from django.utils.text import slugify
@@ -552,6 +533,25 @@ class LoanRequestCustomField(LoanBaseModel):
         if isinstance(self.options, list):
             self.options = [str(option).strip() for option in self.options if str(option).strip()]
         super().save(*args, **kwargs)
+
+    def clean(self):
+        """Validate the immutable key and dropdown options."""
+        super().clean()
+        key = (self.key or "").strip().lower()
+        if key and not re.fullmatch(r"[a-z][a-z0-9_]*", key):
+            raise ValidationError(
+                {"key": _("Use lowercase letters, numbers and underscores")}
+            )
+        options = self.options
+        if self.field_type == LoanCustomFieldType.SELECT:
+            if not isinstance(options, list) or not any(
+                str(option).strip() for option in options
+            ):
+                raise ValidationError(
+                    {"options": _("Add at least one dropdown option")}
+                )
+        elif options:
+            self.options = []
 
 
 class LoanRequestLine(models.Model):

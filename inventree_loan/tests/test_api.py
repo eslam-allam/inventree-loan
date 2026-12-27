@@ -15,14 +15,6 @@ from part.models import Part, PartCategory
 from stock.models import StockItem, StockLocation
 from stock.status_codes import StockStatus
 
-TEST_SIGNATURE = "data:image/png;base64,AAAA"
-
-from inventree_loan.services.requests import (
-    catalog_categories,
-    catalog_part_count,
-    create_request,
-)
-
 from inventree_loan.models import (
     Loan,
     LoanItem,
@@ -33,9 +25,15 @@ from inventree_loan.models import (
     LoanStaff,
     LoanStaffRole,
 )
-
+from inventree_loan.services.requests import (
+    catalog_categories,
+    catalog_part_count,
+    create_request,
+)
 
 from .base import LoanPluginTestMixin
+
+TEST_SIGNATURE = "data:image/png;base64,AAAA"
 
 
 class LoanAPIPermissionTests(LoanPluginTestMixin, InvenTreeAPITestCase):
@@ -177,8 +175,7 @@ class LoanAPIPermissionTests(LoanPluginTestMixin, InvenTreeAPITestCase):
         self.assertContains(sheet, pickup["reference"])
         self.assertContains(sheet, self.request.reference)
 
-        from inventree_loan.models import LoanPickup
-        from inventree_loan.models import LoanRequestAllocation
+        from inventree_loan.models import LoanPickup, LoanRequestAllocation
 
         allocation = LoanRequestAllocation.objects.filter(
             line__request=self.request
