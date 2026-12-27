@@ -1,0 +1,241 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      ref:
+        description: "Optional git ref to test"
+        required: false
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}-${{ inputs.ref || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  resolve:
+    name: Resolve InvenTree test versions
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      matrix: ${{ steps.versions.outputs.matrix }}
+    steps:
+      - name: Check out plugin
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Resolve exact min/max InvenTree tags
+        id: versions
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          import re
+          import subprocess
+          from pathlib import Path
+
+          source = Path("inventree_loan/core.py").read_text(encoding="utf-8")
+
+
+          def parse_constant(name: str) -> str:
+              match = re.search(
+                  rf'^\s*{name}\s*=\s*"([^"]+)"', source, re.MULTILINE
+              )
+              if not match:
+                  raise SystemExit(f"Could not find {name} in inventree_loan/core.py")
+              return match.group(1)
+
+
+          def version_tuple(value: str) -> tuple[int, int, int]:
+              parts = [int(part) for part in value.split(".")]
+              while len(parts) < 3:
+                  parts.append(0)
+              return tuple(parts[:3])
+
+
+          min_version = parse_constant("MIN_VERSION")
+          max_version = parse_constant("MAX_VERSION")
+          min_tuple = version_tuple(min_version)
+          max_tuple = version_tuple(max_version)
+
+          raw = subprocess.check_output(
+              [
+                  "git",
+                  "ls-remote",
+                  "--tags",
+                  "--refs",
+                  "https://github.com/inventree/InvenTree.git",
+              ],
+              text=True,
+          )
+          tags: dict[tuple[int, int, int], str] = {}
+          for line in raw.splitlines():
+              if "\trefs/tags/" not in line:
+                  continue
+              tag = line.split("\t", 1)[1][len("refs/tags/"):]
+              match = re.fullmatch(r"v?(\d+\.\d+\.\d+)", tag)
+              if match:
+                  tags[version_tuple(match.group(1))] = match.group(1)
+
+          if min_tuple not in tags:
+              raise SystemExit(f"Minimum InvenTree tag {min_version} was not found")
+
+          candidates = [
+              (version, tag)
+              for version, tag in tags.items()
+              if min_tuple <= version <= max_tuple
+          ]
+          if not candidates:
+              raise SystemExit(
+                  f"No InvenTree releases found between {min_version} and {max_version}"
+              )
+          max_tuple_found, max_tag = max(candidates)
+          min_tag = tags[min_tuple]
+
+          entries = [{"label": "min", "inventree_version": min_tag}]
+          if max_tag != min_tag:
+              entries.append({"label": "max", "inventree_version": max_tag})
+          matrix = {"include": entries}
+
+          print(f"MIN_VERSION={min_version} -> {min_tag}")
+          print(f"MAX_VERSION={max_version} -> {max_tag}")
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              output.write(f"matrix={json.dumps(matrix)}\n")
+          PY
+
+  lint:
+    name: Static checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out plugin
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Install ruff
+        run: python -m pip install "ruff>=0.6"
+
+      - name: Python syntax and lint
+        run: |
+          python -m compileall -q inventree_loan
+          ruff check inventree_loan --select E9,F63,F7,F82
+
+      - name: JavaScript syntax
+        run: |
+          node --check inventree_loan/static/loan.js
+          node --check inventree_loan/static/admin.js
+
+  test:
+    name: InvenTree ${{ matrix.label }} (${{ matrix.inventree_version }})
+    needs: resolve
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.resolve.outputs.matrix) }}
+    env:
+      INVENTREE_AUTO_UPDATE: "False"
+      INVENTREE_CACHE_ENABLED: "False"
+      INVENTREE_CONSOLE_LOG: "False"
+      INVENTREE_DATA_DIR: ${{ github.workspace }}/inventree-data
+      INVENTREE_DB_ENGINE: sqlite3
+      INVENTREE_DB_NAME: ${{ github.workspace }}/inventree-data/inventree.sqlite3
+      INVENTREE_DEBUG: "True"
+      INVENTREE_LOG_LEVEL: WARNING
+      INVENTREE_MEDIA_ROOT: ${{ github.workspace }}/inventree-data/media
+      INVENTREE_PLUGINS_ENABLED: "True"
+      INVENTREE_PLUGIN_TESTING: "True"
+      INVENTREE_PLUGIN_TESTING_SETUP: "True"
+      INVENTREE_SECRET_KEY: "ci-inventree-loan-test-secret-key"
+      INVENTREE_STATIC_ROOT: ${{ github.workspace }}/inventree-data/static
+    steps:
+      - name: Check out plugin
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+          path: plugin
+
+      - name: Check out InvenTree ${{ matrix.inventree_version }}
+        uses: actions/checkout@v4
+        with:
+          repository: inventree/InvenTree
+          ref: ${{ matrix.inventree_version }}
+          path: inventree
+          fetch-depth: 1
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v6
+        with:
+          version: "latest"
+          enable-cache: true
+
+      - name: Install InvenTree requirements
+        run: |
+          uv pip install --system \
+            -r inventree/src/backend/requirements.txt \
+            -r inventree/src/backend/requirements-dev.txt
+
+      - name: Install loan plugin
+        run: uv pip install --system -e ./plugin
+
+      - name: Verify runtime InvenTree version
+        working-directory: inventree/src/backend/InvenTree
+        env:
+          EXPECTED_INVENTREE_VERSION: ${{ matrix.inventree_version }}
+        run: |
+          python - <<'PY'
+          import os
+          from InvenTree.version import INVENTREE_SW_VERSION
+
+          expected = os.environ["EXPECTED_INVENTREE_VERSION"]
+          print(f"InvenTree runtime version: {INVENTREE_SW_VERSION}")
+          if INVENTREE_SW_VERSION != expected:
+              raise SystemExit(
+                  f"Expected InvenTree {expected}, found {INVENTREE_SW_VERSION}"
+              )
+          PY
+
+      - name: Prepare test data directory
+        run: mkdir -p "$INVENTREE_DATA_DIR" "$INVENTREE_MEDIA_ROOT" "$INVENTREE_STATIC_ROOT"
+
+      - name: Django checks and migrations
+        working-directory: inventree/src/backend/InvenTree
+        run: |
+          python manage.py check
+          python manage.py makemigrations inventree_loan --check --dry-run --noinput
+          python manage.py migrate --noinput
+
+      - name: Run plugin test suite
+        working-directory: inventree/src/backend/InvenTree
+        run: python manage.py test inventree_loan --noinput --verbosity 2
