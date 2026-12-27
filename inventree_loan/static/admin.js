@@ -4078,6 +4078,8 @@ const CUSTOM_FIELD_TYPES = [
 
 function PublicFormPanel({ context }) {
     const api = context.api;
+    const emailEnabled = context.context?.email_enabled;
+    const verificationRequired = Boolean(context.context?.public_email_verification);
     const [fields, setFields] = useState(null);
     const [error, setError] = useState('');
     const [reloadKey, setReloadKey] = useState(0);
@@ -4239,6 +4241,19 @@ function PublicFormPanel({ context }) {
             ),
             h(M.Button, { onClick: openNew }, 'Add field')
         ),
+        verificationRequired && emailEnabled === false
+            ? h(
+                  M.Alert,
+                  { color: 'red', title: 'Public email verification cannot send codes' },
+                  'Public email verification is enabled, but email delivery is disabled. Public requests will be rejected until you enable "Enable email delivery" and configure InvenTree email/SMTP, or turn off public email verification.'
+              )
+            : verificationRequired
+              ? h(
+                    M.Alert,
+                    { color: 'blue', title: 'Public email verification is enabled' },
+                    'Anonymous requesters receive a 10-minute, single-use 6-digit code by email. The request is created only after they enter the correct code.'
+                )
+              : null,
         h(ErrorAlert, { error }),
         fields === null
             ? h(Loading)

@@ -363,6 +363,45 @@ class LoanRequest(LoanBaseModel):
         return is_manager(user)
 
 
+class PublicRequestVerification(LoanBaseModel):
+    """Short-lived one-time email code for an anonymous public request."""
+
+    token = models.UUIDField(
+        default=uuid.uuid4,
+        unique=True,
+        editable=False,
+        verbose_name=_("Verification token"),
+    )
+    email = models.EmailField(db_index=True, verbose_name=_("Email address"))
+    code_hash = models.CharField(max_length=255, verbose_name=_("Code hash"))
+    payload = models.JSONField(
+        default=dict, blank=True, verbose_name=_("Pending request payload")
+    )
+    expires_at = models.DateTimeField(
+        db_index=True, verbose_name=_("Expires at")
+    )
+    attempts = models.PositiveSmallIntegerField(
+        default=0, verbose_name=_("Failed attempts")
+    )
+    consumed_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        db_index=True,
+        verbose_name=_("Consumed at"),
+    )
+    sent_at = models.DateTimeField(
+        default=timezone.now, verbose_name=_("Code sent at")
+    )
+
+    class Meta:
+        ordering = ["-created"]
+        verbose_name = _("Public request verification")
+        verbose_name_plural = _("Public request verifications")
+
+    def __str__(self) -> str:
+        return f"{self.email} ({self.pk})"
+
+
 class LoanPickup(LoanBaseModel):
     """A physical box or bag prepared for one request."""
 

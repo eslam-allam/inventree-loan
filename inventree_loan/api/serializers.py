@@ -92,6 +92,19 @@ class PublicRequestCreateSerializer(RequestCreateSerializer):
         return lines
 
 
+class PublicRequestVerifySerializer(serializers.Serializer):
+    """Confirm an anonymous public request with its emailed code."""
+
+    verification_id = serializers.UUIDField()
+    code = serializers.CharField(max_length=20)
+
+
+class PublicRequestVerificationResendSerializer(serializers.Serializer):
+    """Request a replacement code for a pending public request."""
+
+    verification_id = serializers.UUIDField()
+
+
 class CustomFieldSerializer(serializers.ModelSerializer):
     """Create or update a custom public-form field."""
 

@@ -2,7 +2,7 @@
 {% load i18n %}
 {% block title %}{% trans "Request equipment" %}{% endblock %}
 {% block content %}
-<div class="catalog-page" data-public-request data-require-ack="{% if require_responsibility_ack %}true{% else %}false{% endif %}" data-require-signature="{% if require_request_signature %}true{% else %}false{% endif %}">
+<div class="catalog-page" data-public-request data-require-ack="{% if require_responsibility_ack %}true{% else %}false{% endif %}" data-require-signature="{% if require_request_signature %}true{% else %}false{% endif %}" data-email-enabled="{% if email_enabled %}true{% else %}false{% endif %}" data-require-email-verification="{% if require_public_email_verification and public_mode %}true{% else %}false{% endif %}">
     <nav class="it-breadcrumb" aria-label="{% trans 'Breadcrumb' %}">
         <a href="/web/" translate="no">InvenTree</a> / <span aria-current="page">{% trans "Request equipment" %}</span>
     </nav>
@@ -248,7 +248,31 @@
                     </div>
                 </div>
 
+                {% if public_mode and require_public_email_verification %}
+                    {% if email_enabled %}
+                        <p class="loan-muted loan-small" data-verification-notice>{% trans "For security, we will email a 6-digit verification code to your address before the request is sent." %}</p>
+                    {% else %}
+                        <div class="loan-form-error" role="alert">{% trans "Email verification is required, but email delivery is disabled. Public requests cannot be submitted until an administrator configures email." %}</div>
+                    {% endif %}
+                {% endif %}
+
                 <div class="loan-success" role="status" data-request-success hidden></div>
+
+                <div class="loan-verification" data-verification-panel hidden>
+                    <h3 class="it-form-section">{% trans "Confirm your email" %}</h3>
+                    <p class="loan-muted" data-verification-message></p>
+                    <div class="loan-field">
+                        <label class="loan-label" for="verification_code">{% trans "Verification code" %} <span class="loan-required">*</span></label>
+                        <input class="loan-input" id="verification_code" name="verification_code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" placeholder="123456">
+                    </div>
+                    <div class="loan-form-error" role="alert" data-verification-error hidden></div>
+                    <div class="it-form-actions">
+                        <button class="it-btn it-btn-primary" type="button" data-verification-submit>{% trans "Verify and send request" %}</button>
+                        <button class="it-btn" type="button" data-verification-resend>{% trans "Resend code" %}</button>
+                        <button class="it-btn it-btn-light" type="button" data-verification-restart>{% trans "Edit request" %}</button>
+                    </div>
+                </div>
+
                 <div class="it-form-actions">
                     <button class="it-btn it-btn-primary" type="button" data-request-submit>{% trans "Send request" %}</button>
                 </div>
@@ -261,6 +285,9 @@
                     <li>{% trans "Sign the request. The loan desk reviews it." %}</li>
                 </ol>
                 <p>{% trans "After sending, keep the reference code shown on screen. You can use it with your email address to track the request later." %}</p>
+                {% if public_mode and require_public_email_verification %}
+                    <p class="loan-muted loan-small">{% trans "If email verification is enabled, confirm the 6-digit code sent to your email to finish sending the request." %}</p>
+                {% endif %}
             </aside>
         </div>
     </section>

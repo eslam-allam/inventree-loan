@@ -59,7 +59,12 @@ class InvenTreeLoanPlugin(
         "due_reminders": {
             "func": "send_due_reminders",
             "schedule": "D",
-        }
+        },
+        "purge_public_verifications": {
+            "func": "purge_public_verifications",
+            "schedule": "I",
+            "minutes": 15,
+        },
     }
 
     SETTINGS = {
@@ -308,6 +313,17 @@ class InvenTreeLoanPlugin(
             "default": False,
             "validator": bool,
         },
+        "REQUIRE_PUBLIC_EMAIL_VERIFICATION": {
+            "name": _("Require public email verification"),
+            "description": _(
+                "Anonymous public requesters must confirm a one-time code "
+                "emailed to them before the request is created. Requires "
+                "Enable email delivery and working InvenTree email/SMTP "
+                "configuration. Codes expire after 10 minutes and are single-use."
+            ),
+            "default": False,
+            "validator": bool,
+        },
         "EMAIL_FROM": {
             "name": _("Email from address"),
             "description": _("Leave blank to use Django's DEFAULT_FROM_EMAIL."),
@@ -510,6 +526,7 @@ class InvenTreeLoanPlugin(
             email_enabled,
             get_native_management_url,
             get_public_request_url,
+            require_public_email_verification,
         )
         from .services.setup import (
             get_loan_location,
@@ -522,6 +539,7 @@ class InvenTreeLoanPlugin(
         return {
             "setup_configured": is_configured(),
             "email_enabled": email_enabled(),
+            "public_email_verification": require_public_email_verification(),
             "loan_location": getattr(location, "pathstring", ""),
             "loan_location_id": getattr(location, "pk", None),
             "on_loan_status": getattr(status, "label", ""),
@@ -537,6 +555,12 @@ class InvenTreeLoanPlugin(
         from .tasks import send_due_reminders
 
         send_due_reminders()
+
+    def purge_public_verifications(self):
+        """Scheduled task entry point for expired verification cleanup."""
+        from .tasks import purge_public_verifications
+
+        return purge_public_verifications()
 
     def validate_model_instance(self, instance, deltas=None) -> bool | None:
         """Protect loaned stock items from direct core edits."""

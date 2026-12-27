@@ -1,5 +1,5 @@
 """InvenTree Loan Manager plugin."""
 
-PLUGIN_VERSION = "0.14.4"
+PLUGIN_VERSION = "0.15.0"
 
 __all__ = ["PLUGIN_VERSION"]

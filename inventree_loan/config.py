@@ -156,6 +156,11 @@ def email_enabled() -> bool:
     return bool(get_setting("ENABLE_EMAIL", False))
 
 
+def require_public_email_verification() -> bool:
+    """Return True when anonymous public requests need an emailed code."""
+    return bool(get_setting("REQUIRE_PUBLIC_EMAIL_VERIFICATION", False))
+
+
 def require_responsible_approval() -> bool:
     """Return True when part responsible-owner approval is enabled."""
     return bool(get_setting("REQUIRE_RESPONSIBLE_APPROVAL", False))

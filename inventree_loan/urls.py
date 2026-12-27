@@ -149,6 +149,24 @@ urlpatterns = [
         name="api_public_request_lookup",
     ),
     path(
+        "api/public/requests/verify/",
+        _class_view(
+            "inventree_loan.api.views",
+            "PublicRequestVerifyView",
+            auth_exempt=True,
+        ),
+        name="api_public_request_verify",
+    ),
+    path(
+        "api/public/requests/verify/resend/",
+        _class_view(
+            "inventree_loan.api.views",
+            "PublicRequestVerificationResendView",
+            auth_exempt=True,
+        ),
+        name="api_public_request_verify_resend",
+    ),
+    path(
         "api/public/requests/<uuid:token>/",
         _class_view("inventree_loan.api.views", "PublicRequestDetailView", auth_exempt=True),
         name="api_public_request_detail",

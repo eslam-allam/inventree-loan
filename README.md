@@ -270,8 +270,14 @@ also need the normal InvenTree stock change role.
 3. Enter your name and email, plus pickup/return dates, purpose and any custom
    fields configured by the administrator.
 4. Accept the responsibility statement and sign in the signature box.
-5. Send the request. The confirmation includes a secret tracking link.
-6. Approvers receive an in-app notification (and email if enabled).
+5. Send the request. If **Require public email verification** is enabled, a
+   single-use 6-digit code is emailed and must be entered before the request is
+   created; codes expire after 10 minutes, allow five attempts, and can be
+   resent after a 30-second cooldown. Expired and consumed codes are purged
+   automatically every 15 minutes. Email verification requires **Enable email
+   delivery** and working InvenTree email/SMTP settings.
+6. The confirmation includes a secret tracking link.
+7. Approvers receive an in-app notification (and email if enabled).
 
 ### Allocate stock
 
@@ -516,6 +522,7 @@ The scanner accepts:
 | Lock loaned stock items | on | Block core edits/moves/allocations |
 | Hide borrower details from requesters | on | Privacy for scanned items |
 | Enable email delivery | off | Gate for all loan emails, including notifications and verification codes; also configure InvenTree email/SMTP |
+| Require public email verification | off | Anonymous requesters confirm a 10-minute one-time email code before the request is created (requires Enable email delivery) |
 | Email from address | — | Optional sender override |
 | Email link base URL | — | Absolute base URL for links in emails; falls back to the request host or InvenTree `SITE_URL` |
 | Loan QR prefix | `LOAN:` | Accepted prefix before QR token |

@@ -39,6 +39,7 @@ from ..config import (
     get_public_field_config,
     get_public_request_url,
     get_setting,
+    require_public_email_verification,
 )
 from ..models import (
     Loan,
@@ -88,6 +89,14 @@ from ..services.requests import (
 )
 from ..services.pickups import mark_ready_for_pickup
 from ..services.custom_fields import custom_field_values
+from ..services.public_verification import (
+    PublicVerificationError,
+    create_public_request,
+    create_public_verification,
+    resend_public_verification,
+    verification_timing,
+    verify_public_request,
+)
 from ..services.maintenance import (
     approve_facilities,
     facilities_approval_pending,
@@ -121,6 +130,8 @@ from .serializers import (
     MaintenanceSerializer,
     PublicRequestCreateSerializer,
     PublicRequestLookupSerializer,
+    PublicRequestVerificationResendSerializer,
+    PublicRequestVerifySerializer,
     ReadyForPickupSerializer,
     RenewSerializer,
     ResponsibleApprovalSerializer,
@@ -1180,6 +1191,16 @@ class PublicScanView(APIView):
         return Response(result)
 
 
+def _public_verification_error_response(exc: PublicVerificationError):
+    payload = {"detail": exc.message}
+    if exc.retry_after_seconds is not None:
+        payload["retry_after_seconds"] = exc.retry_after_seconds
+    response = Response(payload, status=exc.status_code)
+    if exc.retry_after_seconds is not None:
+        response["Retry-After"] = str(exc.retry_after_seconds)
+    return response
+
+
 @method_decorator(csrf_protect, name="dispatch")
 class PublicRequestCreateView(APIView):
     """Create a loan request without requiring an InvenTree account."""
@@ -1200,28 +1221,96 @@ class PublicRequestCreateView(APIView):
         serializer = PublicRequestCreateSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
-        try:
-            loan_request = create_request(
-                None,
-                data["lines"],
-                purpose=data.get("purpose", ""),
-                needed_by=data.get("needed_by"),
-                return_by=data.get("return_by"),
-                notes=data.get("notes", ""),
-                responsibility_ack=data.get("responsibility_ack", False),
-                requester_name=data.get("requester_name", ""),
-                requester_email=data.get("requester_email", ""),
-                signature=data.get("signature", ""),
-                allow_anonymous=True,
-                require_signature=True,
-                purpose_required=get_public_field_config().get("purpose")
-                == "required",
-                custom_fields=data.get("custom_fields", {}),
+        if require_public_email_verification():
+            try:
+                verification = create_public_verification(data)
+            except PublicVerificationError as exc:
+                return _public_verification_error_response(exc)
+            return Response(
+                {
+                    "verification_required": True,
+                    "verification_id": str(verification.token),
+                    "email": verification.email,
+                    "detail": (
+                        "We emailed a verification code to "
+                        f"{verification.email}."
+                    ),
+                    **verification_timing(),
+                },
+                status=status.HTTP_202_ACCEPTED,
             )
+        try:
+            loan_request = create_public_request(data)
         except DjangoValidationError as exc:
             raise ValidationError(_drf_error(exc)) from None
         return Response(
             _public_request_data(loan_request), status=status.HTTP_201_CREATED
+        )
+
+
+@method_decorator(csrf_protect, name="dispatch")
+class PublicRequestVerifyView(APIView):
+    """Create a public request after confirming its emailed code."""
+
+    permission_classes = [AllowAny]
+    authentication_classes = []
+    throttle_classes = [AnonRateThrottle]
+
+    def post(self, request):
+        from ..services.notifications import request_base_url
+
+        with request_base_url(request.build_absolute_uri("/")):
+            if not get_setting("ALLOW_ANONYMOUS_REQUESTS", True):
+                raise PermissionDenied("Public loan requests are disabled")
+            serializer = PublicRequestVerifySerializer(data=request.data)
+            serializer.is_valid(raise_exception=True)
+            try:
+                loan_request = verify_public_request(
+                    serializer.validated_data["verification_id"],
+                    serializer.validated_data["code"],
+                )
+            except PublicVerificationError as exc:
+                return _public_verification_error_response(exc)
+            except DjangoValidationError as exc:
+                raise ValidationError(_drf_error(exc)) from None
+            return Response(
+                _public_request_data(loan_request),
+                status=status.HTTP_201_CREATED,
+            )
+
+
+@method_decorator(csrf_protect, name="dispatch")
+class PublicRequestVerificationResendView(APIView):
+    """Resend a pending public request verification code."""
+
+    permission_classes = [AllowAny]
+    authentication_classes = []
+    throttle_classes = [AnonRateThrottle]
+
+    def post(self, request):
+        if not get_setting("ALLOW_ANONYMOUS_REQUESTS", True):
+            raise PermissionDenied("Public loan requests are disabled")
+        serializer = PublicRequestVerificationResendSerializer(
+            data=request.data
+        )
+        serializer.is_valid(raise_exception=True)
+        try:
+            verification = resend_public_verification(
+                serializer.validated_data["verification_id"]
+            )
+        except PublicVerificationError as exc:
+            return _public_verification_error_response(exc)
+        return Response(
+            {
+                "verification_required": True,
+                "verification_id": str(verification.token),
+                "email": verification.email,
+                "detail": (
+                    "We emailed a new verification code to "
+                    f"{verification.email}."
+                ),
+                **verification_timing(),
+            }
         )
 
 

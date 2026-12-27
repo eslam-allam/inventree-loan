@@ -15,12 +15,14 @@ from django.urls import reverse
 from django.utils.http import http_date
 
 from .config import (
+    email_enabled,
     get_native_management_url,
     get_native_request_url,
     get_public_field_config,
     get_public_request_slug,
     get_public_request_url,
     get_setting,
+    require_public_email_verification,
 )
 from .models import Loan, LoanPickup, LoanRequest, LoanRequestAllocation
 from .permissions import (
@@ -165,6 +167,10 @@ def _render_request_new(request):
             "maintenance_configured": is_maintenance_configured(),
             "facilities_required": require_facilities_approval(),
             "facilities_group_configured": get_facilities_group() is not None,
+            "require_public_email_verification": (
+                require_public_email_verification()
+            ),
+            "email_enabled": email_enabled(),
             "suppliers": (
                 list(
                     Company.objects.filter(is_supplier=True).order_by("name")

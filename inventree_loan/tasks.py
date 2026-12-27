@@ -62,6 +62,13 @@ def send_due_reminders() -> None:
             )
             NotificationEntry.notify(key, loan.pk)
 
+def purge_public_verifications() -> int:
+    """Delete expired or already-used public verification records."""
+    from .services.public_verification import purge_public_verifications as purge
+
+    return purge()
+
+
 def send_email_task(subject: str, body: str, from_email: str, recipient: str) -> None:
     """Deliver one notification email from a background worker."""
     if not get_setting("ENABLE_EMAIL", False):

@@ -450,6 +450,20 @@
         const submit = $('[data-request-submit]', root);
         const errorBox = $('[data-request-error]', root);
         const successBox = $('[data-request-success]', root);
+        const verificationPanel = $('[data-verification-panel]', root);
+        const verificationMessage = $('[data-verification-message]', root);
+        const verificationCode = $('#verification_code');
+        const verificationError = $('[data-verification-error]', root);
+        const verificationSubmit = $('[data-verification-submit]', root);
+        const verificationResend = $('[data-verification-resend]', root);
+        const verificationRestart = $('[data-verification-restart]', root);
+        const resendLabel = verificationResend?.textContent?.trim() || 'Resend code';
+        const verificationState = {
+            token: '',
+            email: '',
+            resendUntil: 0,
+            resendTimer: null
+        };
         const continueButton = $('[data-scroll-to-details]', root);
         const basketDialog = $('[data-basket-dialog]', root);
         const partDialog = $('[data-part-dialog]', document);
@@ -996,6 +1010,180 @@
             $('[data-signature-clear]', root)?.addEventListener('click', clearSignature);
         }
 
+        const stopResendTimer = () => {
+            if (verificationState.resendTimer) {
+                window.clearInterval(verificationState.resendTimer);
+                verificationState.resendTimer = null;
+            }
+        };
+
+        const updateResendButton = () => {
+            if (!verificationResend) return;
+            const remaining = Math.ceil((verificationState.resendUntil - Date.now()) / 1000);
+            if (remaining > 0) {
+                verificationResend.disabled = true;
+                verificationResend.textContent = `${resendLabel} (${remaining}s)`;
+            } else {
+                verificationResend.disabled = false;
+                verificationResend.textContent = resendLabel;
+            }
+        };
+
+        const startResendCooldown = (seconds) => {
+            stopResendTimer();
+            const wait = Math.max(Number(seconds) || 0, 0);
+            verificationState.resendUntil = Date.now() + wait * 1000;
+            updateResendButton();
+            if (wait > 0) {
+                verificationState.resendTimer = window.setInterval(() => {
+                    updateResendButton();
+                    if (Date.now() >= verificationState.resendUntil) {
+                        stopResendTimer();
+                    }
+                }, 1000);
+            }
+        };
+
+        const resetVerification = () => {
+            stopResendTimer();
+            verificationState.token = '';
+            verificationState.email = '';
+            verificationState.resendUntil = 0;
+            if (verificationPanel) verificationPanel.hidden = true;
+            if (verificationCode) verificationCode.value = '';
+            clearError(verificationError);
+            if (verificationResend) {
+                verificationResend.disabled = false;
+                verificationResend.textContent = resendLabel;
+            }
+            if (submit) {
+                setBusy(submit, false);
+                submit.disabled = false;
+            }
+        };
+
+        const showVerification = (data) => {
+            verificationState.token = data.verification_id || '';
+            verificationState.email = data.email || '';
+            setBusy(submit, false);
+            if (submit) submit.disabled = true;
+            if (verificationPanel) verificationPanel.hidden = false;
+            if (verificationMessage) {
+                verificationMessage.textContent =
+                    data.detail ||
+                    `We emailed a 6-digit verification code to ${verificationState.email}. Enter it below to send your request.`;
+            }
+            if (verificationCode) verificationCode.value = '';
+            clearError(verificationError);
+            startResendCooldown(data.resend_after_seconds ?? 30);
+            verificationPanel?.scrollIntoView({
+                behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
+                block: 'center'
+            });
+            window.setTimeout(() => verificationCode?.focus(), 300);
+        };
+
+        const showCreatedRequest = (created) => {
+            state.lines = [];
+            renderCart();
+            closeBasket();
+            resetVerification();
+            clearSignature();
+            const links = [];
+            if (created.track_url) {
+                links.push(`<a href="${esc(created.track_url)}">Track this request</a>`);
+            } else if (created.request_url) {
+                links.push(`<a href="${esc(created.request_url)}">Open request</a>`);
+            }
+            if (created.receipt_url) {
+                links.push(
+                    `<a href="${esc(created.receipt_url)}" target="_blank" rel="noopener">Print request receipt</a>`
+                );
+            }
+            showSuccess(
+                successBox,
+                `Request reference: <strong>${esc(created.reference)}</strong>.${links.length ? `<br>${links.join(' · ')}` : ''}`
+            );
+            if (submit) {
+                submit.innerHTML = 'Request sent';
+                submit.disabled = true;
+            }
+            successBox.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        };
+
+        verificationRestart?.addEventListener('click', () => {
+            resetVerification();
+            submit?.focus();
+        });
+
+        verificationCode?.addEventListener('input', () => clearError(verificationError));
+        verificationCode?.addEventListener('keydown', (event) => {
+            if (event.key === 'Enter') {
+                event.preventDefault();
+                verificationSubmit?.click();
+            }
+        });
+
+        verificationSubmit?.addEventListener('click', async (event) => {
+            event.preventDefault();
+            const code = (verificationCode?.value || '').replace(/\s+/g, '');
+            clearError(verificationError);
+            if (!/^\d{6}$/.test(code)) {
+                showError(verificationError, 'Enter the 6-digit code from your email.');
+                verificationCode?.focus();
+                return;
+            }
+            if (!verificationState.token) {
+                showError(verificationError, 'Request a new verification code.');
+                return;
+            }
+            setBusy(verificationSubmit, true, 'Verifying…');
+            try {
+                const created = await api(L.api.publicRequestVerify, {
+                    method: 'POST',
+                    body: JSON.stringify({
+                        verification_id: verificationState.token,
+                        code
+                    })
+                });
+                setBusy(verificationSubmit, false);
+                showCreatedRequest(created);
+            } catch (error) {
+                setBusy(verificationSubmit, false);
+                showError(verificationError, formatError(error));
+                verificationCode?.focus();
+                verificationCode?.select?.();
+            }
+        });
+
+        verificationResend?.addEventListener('click', async () => {
+            if (!verificationState.token) return;
+            clearError(verificationError);
+            setBusy(verificationResend, true, 'Sending…');
+            try {
+                const data = await api(L.api.publicRequestVerifyResend, {
+                    method: 'POST',
+                    body: JSON.stringify({ verification_id: verificationState.token })
+                });
+                setBusy(verificationResend, false);
+                if (verificationMessage) {
+                    verificationMessage.textContent =
+                        data.detail ||
+                        `We emailed a new verification code to ${verificationState.email}.`;
+                }
+                if (verificationCode) verificationCode.value = '';
+                startResendCooldown(data.resend_after_seconds ?? 30);
+                verificationCode?.focus();
+            } catch (error) {
+                setBusy(verificationResend, false);
+                const retryAfter = Number(error?.data?.retry_after_seconds);
+                if (Number.isFinite(retryAfter) && retryAfter > 0) {
+                    startResendCooldown(retryAfter);
+                }
+                showError(verificationError, formatError(error));
+            }
+        });
+
         submit?.addEventListener('click', async (event) => {
             event.preventDefault();
             const requireAck = root.dataset.requireAck === 'true';
@@ -1112,44 +1300,23 @@
             }
             const endpoint =
                 staffForm && L.api.requests ? L.api.requests : L.api.publicRequests;
-            setBusy(submit, true, 'Sending…');
+            resetVerification();
+            setBusy(submit, true, 'Sending...');
             try {
                 const created = await api(endpoint, {
                     method: 'POST',
                     body: JSON.stringify(payload)
                 });
-                state.lines = [];
-                renderCart();
-                closeBasket();
-                clearSignature();
-                const links = [];
-                if (created.track_url) {
-                    links.push(
-                        `<a href="${esc(created.track_url)}">Track this request</a>`
-                    );
-                } else if (created.request_url) {
-                    links.push(
-                        `<a href="${esc(created.request_url)}">Open request</a>`
-                    );
+                if (created.verification_required) {
+                    showVerification(created);
+                    return;
                 }
-                if (created.receipt_url) {
-                    links.push(
-                        `<a href="${esc(created.receipt_url)}" target="_blank" rel="noopener">Print request receipt</a>`
-                    );
-                }
-                showSuccess(
-                    successBox,
-                    `Request reference: <strong>${esc(created.reference)}</strong>.${links.length ? `<br>${links.join(' · ')}` : ''}`
-                );
-                submit.innerHTML = 'Request sent';
-                submit.disabled = true;
-                successBox.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                showCreatedRequest(created);
             } catch (error) {
                 setBusy(submit, false);
                 showError(errorBox, formatError(error));
             }
         });
-
         $$('.loan-input, .loan-textarea', root).forEach((field) => {
             field.addEventListener('input', () => clearFieldError(field));
             field.addEventListener('change', () => clearFieldError(field));
